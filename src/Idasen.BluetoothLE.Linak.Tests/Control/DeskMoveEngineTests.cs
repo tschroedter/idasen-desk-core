@@ -152,6 +152,61 @@ public class DeskMoveEngineTests : IDisposable
     }
 
     [ TestMethod ]
+    public async Task StartMove_OppositeDirection_StopsAfterUpWriteAndKeepsMovingDown ( )
+    {
+        var sut = CreateSut ( ) ;
+        sut.DelayInterval = TimeSpan.FromMilliseconds ( 10 ) ;
+        var upWrite = new TaskCompletionSource < bool > ( TaskCreationOptions.RunContinuationsAsynchronously ) ;
+        var downRepeated = new TaskCompletionSource ( TaskCreationOptions.RunContinuationsAsynchronously ) ;
+        var downWrites = 0 ;
+        _executor.Up ( ).Returns ( upWrite.Task ) ;
+        _executor.Down ( ).Returns ( _ =>
+                                     {
+                                         if ( Interlocked.Increment ( ref downWrites ) == 2 )
+                                             downRepeated.TrySetResult ( ) ;
+                                         return Task.FromResult ( true ) ;
+                                     } ) ;
+
+        var up = sut.StartMoveAsync ( Direction.Up , CancellationToken.None ) ;
+        var down = sut.StartMoveAsync ( Direction.Down , CancellationToken.None ) ;
+        try
+        {
+            await _executor.DidNotReceive ( ).Down ( ) ;
+            await _executor.DidNotReceive ( ).StopMovement ( ) ;
+            upWrite.SetResult ( true ) ;
+            await up.WaitAsync ( TimeSpan.FromSeconds ( 2 ) ) ;
+            await downRepeated.Task.WaitAsync ( TimeSpan.FromSeconds ( 2 ) ) ;
+            sut.CurrentDirection.Should ( ).Be ( Direction.Down ) ;
+            _executor.ReceivedCalls ( ).Select ( call => call.GetMethodInfo ( ).Name ).Take ( 4 )
+                     .Should ( ).Equal ( "Up" , "StopMovement" , "Down" , "Down" ) ;
+        }
+        finally
+        {
+            upWrite.TrySetResult ( true ) ;
+            await sut.StopMoveAsync ( ) ;
+            await down ;
+        }
+    }
+
+    [ TestMethod ]
+    public async Task StopMove_WhileReversalIsWaiting_DoesNotStartReversal ( )
+    {
+        var sut = CreateSut ( ) ;
+        var upWrite = new TaskCompletionSource < bool > ( TaskCreationOptions.RunContinuationsAsynchronously ) ;
+        _executor.Up ( ).Returns ( upWrite.Task ) ;
+
+        var up = sut.StartMoveAsync ( Direction.Up , CancellationToken.None ) ;
+        var down = sut.StartMoveAsync ( Direction.Down , CancellationToken.None ) ;
+        var stop = sut.StopMoveAsync ( ) ;
+        upWrite.SetResult ( true ) ;
+        await Task.WhenAll ( up , down , stop ).WaitAsync ( TimeSpan.FromSeconds ( 2 ) ) ;
+
+        await _executor.Received ( 1 ).StopMovement ( ) ;
+        await _executor.DidNotReceive ( ).Down ( ) ;
+        sut.IsMoving.Should ( ).BeFalse ( ) ;
+    }
+
+    [ TestMethod ]
     public async Task StartMove_Cancels_ResetsDirection ( )
     {
         var sut = CreateSut ( ) ;
