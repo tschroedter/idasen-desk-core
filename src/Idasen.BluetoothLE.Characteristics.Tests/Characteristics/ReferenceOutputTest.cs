@@ -458,6 +458,53 @@ public class ReferenceOutputTest
     }
 
     [ TestMethod ]
+    public async Task Dispose_WaitsForInFlightNotificationAndSuppressesLaterNotifications ( )
+    {
+        using var valueChanges = new Subject < GattCharacteristicValueChangedDetails > ( ) ;
+        using var outputChanges = new Subject < RawValueChangedDetails > ( ) ;
+        using var sut = CreateSut ( ImmediateScheduler.Instance ,
+                                    outputChanges ) ;
+        CharacteristicWrapper1.ValueChanged.Returns ( valueChanges ) ;
+        ServiceWrapper.Uuid.Returns ( sut.GattServiceUuid ) ;
+
+        await sut.Initialize < ReferenceOutput > ( ).Refresh ( ) ;
+
+        using var notificationStarted = new ManualResetEventSlim ( ) ;
+        using var allowNotificationToFinish = new ManualResetEventSlim ( ) ;
+        var notificationCount = 0 ;
+        using var outputSubscription = sut.HeightSpeedChanged.Subscribe ( _ =>
+        {
+            Interlocked.Increment ( ref notificationCount ) ;
+            notificationStarted.Set ( ) ;
+            allowNotificationToFinish.Wait ( ) ;
+        } ) ;
+
+        var valueChangeTask = Task.Run ( ( ) => valueChanges.OnNext (
+            new GattCharacteristicValueChangedDetails ( Guid.NewGuid ( ) ,
+                                                        [ 1 , 2 , 3 , 4 ] ,
+                                                        DateTimeOffset.Now ) ) ) ;
+        notificationStarted.Wait ( ) ;
+
+        using var disposeStarted = new ManualResetEventSlim ( ) ;
+        var disposeTask = Task.Run ( ( ) =>
+        {
+            disposeStarted.Set ( ) ;
+            sut.Dispose ( ) ;
+        } ) ;
+        disposeStarted.Wait ( ) ;
+        disposeTask.IsCompleted.Should ( ).BeFalse ( ) ;
+
+        allowNotificationToFinish.Set ( ) ;
+        await Task.WhenAll ( valueChangeTask ,
+                             disposeTask ) ;
+
+        valueChanges.OnNext ( new GattCharacteristicValueChangedDetails ( Guid.NewGuid ( ) ,
+                                                                           [ 5 , 6 , 7 , 8 ] ,
+                                                                           DateTimeOffset.Now ) ) ;
+        notificationCount.Should ( ).Be ( 1 ) ;
+    }
+
+    [ TestMethod ]
     public async Task Refresh_WhenDisposedDuringSubscription_DisposesNewSubscription ( )
     {
         using var outputChanges = new Subject < RawValueChangedDetails > ( ) ;

@@ -140,7 +140,7 @@ public class ReferenceOutput
                                                        DateTimeOffset.Now ,
                                                        GattServiceUuid ) ;
 
-            _subjectHeightSpeed.OnNext ( details ) ;
+            Publish ( details ) ;
         }
         finally
         {
@@ -193,6 +193,17 @@ public class ReferenceOutput
             return ;
         }
 
-        _subjectHeightSpeed.OnNext ( valueChanged ) ;
+        Publish ( valueChanged ) ;
+    }
+
+    private void Publish ( RawValueChangedDetails details )
+    {
+        lock ( _lifecycleGate )
+        {
+            if ( _disposed )
+                return ;
+
+            _subjectHeightSpeed.OnNext ( details ) ;
+        }
     }
 }
