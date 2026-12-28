@@ -394,6 +394,77 @@ public sealed class DeskConnectorTests : IDisposable
     }
 
     [ TestMethod ]
+    public async Task Refresh_WaitsForMovementAndQueuedCommandUsesReplacementMover ( )
+    {
+        using var sut = CreateSut ( ) ;
+        var       movementStarted = new TaskCompletionSource ( TaskCreationOptions.RunContinuationsAsynchronously ) ;
+        var       movementCompletion = new TaskCompletionSource < bool > ( TaskCreationOptions.RunContinuationsAsynchronously ) ;
+        var       refreshStarted = new TaskCompletionSource ( TaskCreationOptions.RunContinuationsAsynchronously ) ;
+        var       refreshCompletion = new TaskCompletionSource ( TaskCreationOptions.RunContinuationsAsynchronously ) ;
+        var       replacementCreated = new TaskCompletionSource ( TaskCreationOptions.RunContinuationsAsynchronously ) ;
+        using var allowReplacementFactoryToReturn = new ManualResetEventSlim ( ) ;
+        var       replacementMover = Substitute.For < IDeskMover > ( ) ;
+        using var replacementFinished = new Subject < uint > ( ) ;
+        var       replacementLocker = Substitute.For < IDeskLocker > ( ) ;
+        replacementMover.Finished.Returns ( replacementFinished ) ;
+
+        await InvokeOnGattServicesRefreshedAsync ( sut ,
+                                                   GattCommunicationStatus.Success ) ;
+
+        _mover.Up ( ).Returns ( _ =>
+        {
+            movementStarted.TrySetResult ( ) ;
+            return movementCompletion.Task ;
+        } ) ;
+        replacementMover.Down ( ).Returns ( Task.FromResult ( true ) ) ;
+        _deskCharacteristics.Refresh ( ).Returns ( _ =>
+        {
+            refreshStarted.TrySetResult ( ) ;
+            return refreshCompletion.Task ;
+        } ) ;
+        _moverFactory.Create ( _executor ,
+                               _heightAndSpeed ).Returns ( _ =>
+        {
+            replacementCreated.TrySetResult ( ) ;
+            allowReplacementFactoryToReturn.Wait ( TimeSpan.FromSeconds ( 5 ) )
+                                           .Should ( )
+                                           .BeTrue ( ) ;
+
+            return replacementMover ;
+        } ) ;
+        _deskLockerFactory.Create ( Arg.Any < IDeskMover > ( ) ,
+                                    _executor ,
+                                    _heightAndSpeed ).Returns ( replacementLocker ) ;
+
+        var movement = sut.MoveUpAsync ( ) ;
+        await movementStarted.Task.WaitAsync ( TimeSpan.FromSeconds ( 5 ) ) ;
+
+        var refresh = InvokeOnGattServicesRefreshedAsync ( sut ,
+                                                          GattCommunicationStatus.Success ) ;
+        await refreshStarted.Task.WaitAsync ( TimeSpan.FromSeconds ( 5 ) ) ;
+        movementCompletion.SetResult ( true ) ;
+        ( await movement ).Should ( ).BeTrue ( ) ;
+
+        refreshCompletion.SetResult ( ) ;
+        await replacementCreated.Task.WaitAsync ( TimeSpan.FromSeconds ( 5 ) ) ;
+        var queuedMovementStarted = new TaskCompletionSource ( TaskCreationOptions.RunContinuationsAsynchronously ) ;
+        var queuedMovement = Task.Run ( async ( ) =>
+        {
+            queuedMovementStarted.TrySetResult ( ) ;
+            return await sut.MoveDownAsync ( ) ;
+        } ) ;
+        await queuedMovementStarted.Task.WaitAsync ( TimeSpan.FromSeconds ( 5 ) ) ;
+        queuedMovement.IsCompleted.Should ( ).BeFalse ( ) ;
+
+        allowReplacementFactoryToReturn.Set ( ) ;
+        await refresh ;
+        ( await queuedMovement.WaitAsync ( TimeSpan.FromSeconds ( 5 ) ) ).Should ( ).BeTrue ( ) ;
+
+        await replacementMover.Received ( ).Down ( ) ;
+        await _mover.DidNotReceive ( ).Down ( ) ;
+    }
+
+    [ TestMethod ]
     public async Task Dispose_WaitsForInFlightMovementCommand ( )
     {
         using var sut = CreateSut ( ) ;
