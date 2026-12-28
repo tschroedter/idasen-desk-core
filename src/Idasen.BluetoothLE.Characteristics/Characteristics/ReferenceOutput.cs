@@ -32,6 +32,7 @@ public class ReferenceOutput
     private readonly ISubject < RawValueChangedDetails > _subjectHeightSpeed ;
     private readonly SemaphoreSlim                       _refreshGate = new ( 1 , 1 ) ;
     private readonly object                              _lifecycleGate = new ( ) ;
+    private readonly object                              _publishGate = new ( ) ;
     private readonly Dictionary < int , int >            _activePublicationsByThread = new ( ) ;
 
     private bool _disposed ;
@@ -213,35 +214,38 @@ public class ReferenceOutput
 
     private void Publish ( RawValueChangedDetails details )
     {
-        var currentThreadId = Environment.CurrentManagedThreadId ;
-
-        lock ( _lifecycleGate )
+        lock ( _publishGate )
         {
-            if ( _disposed )
-                return ;
+            var currentThreadId = Environment.CurrentManagedThreadId ;
 
-            _activePublications++ ;
-            _activePublicationsByThread [ currentThreadId ] =
-                _activePublicationsByThread.GetValueOrDefault ( currentThreadId ) + 1 ;
-        }
-
-        try
-        {
-            _subjectHeightSpeed.OnNext ( details ) ;
-        }
-        finally
-        {
             lock ( _lifecycleGate )
             {
-                _activePublications-- ;
-                var threadPublications = _activePublicationsByThread [ currentThreadId ] - 1 ;
+                if ( _disposed )
+                    return ;
 
-                if ( threadPublications == 0 )
-                    _ = _activePublicationsByThread.Remove ( currentThreadId ) ;
-                else
-                    _activePublicationsByThread [ currentThreadId ] = threadPublications ;
+                _activePublications++ ;
+                _activePublicationsByThread [ currentThreadId ] =
+                    _activePublicationsByThread.GetValueOrDefault ( currentThreadId ) + 1 ;
+            }
 
-                Monitor.PulseAll ( _lifecycleGate ) ;
+            try
+            {
+                _subjectHeightSpeed.OnNext ( details ) ;
+            }
+            finally
+            {
+                lock ( _lifecycleGate )
+                {
+                    _activePublications-- ;
+                    var threadPublications = _activePublicationsByThread [ currentThreadId ] - 1 ;
+
+                    if ( threadPublications == 0 )
+                        _ = _activePublicationsByThread.Remove ( currentThreadId ) ;
+                    else
+                        _activePublicationsByThread [ currentThreadId ] = threadPublications ;
+
+                    Monitor.PulseAll ( _lifecycleGate ) ;
+                }
             }
         }
     }

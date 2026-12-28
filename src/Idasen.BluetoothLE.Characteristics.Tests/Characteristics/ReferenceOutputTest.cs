@@ -458,6 +458,64 @@ public class ReferenceOutputTest
     }
 
     [ TestMethod ]
+    public async Task ValueChanged_WhenPublishedConcurrently_NotifiesObserversSequentially ( )
+    {
+        using var outputChanges = new Subject < RawValueChangedDetails > ( ) ;
+        using var sut = CreateSut ( ImmediateScheduler.Instance ,
+                                    outputChanges ) ;
+        IObserver < GattCharacteristicValueChangedDetails > ? gattObserver = null ;
+        CharacteristicWrapper1.ValueChanged.Returns (
+            Observable.Create < GattCharacteristicValueChangedDetails > ( observer =>
+            {
+                gattObserver = observer ;
+                return Disposable.Empty ;
+            } ) ) ;
+        ServiceWrapper.Uuid.Returns ( sut.GattServiceUuid ) ;
+        sut.Initialize < ReferenceOutput > ( ) ;
+        await sut.Refresh ( ) ;
+
+        using var firstNotificationStarted = new ManualResetEventSlim ( ) ;
+        using var allowFirstNotificationToFinish = new ManualResetEventSlim ( ) ;
+        var activeNotifications = 0 ;
+        var maximumActiveNotifications = 0 ;
+        var notificationCount = 0 ;
+        using var outputSubscription = sut.HeightSpeedChanged.Subscribe ( details =>
+        {
+            var active = Interlocked.Increment ( ref activeNotifications ) ;
+            Interlocked.Increment ( ref notificationCount ) ;
+            UpdateMaximum ( ref maximumActiveNotifications ,
+                            active ) ;
+
+            if ( active == 1 )
+            {
+                firstNotificationStarted.Set ( ) ;
+                allowFirstNotificationToFinish.Wait ( ) ;
+            }
+
+            Interlocked.Decrement ( ref activeNotifications ) ;
+        } ) ;
+
+        var firstPublish = Task.Run ( ( ) => gattObserver!.OnNext (
+            new GattCharacteristicValueChangedDetails ( Guid.NewGuid ( ) ,
+                                                        [ 1 , 2 , 3 , 4 ] ,
+                                                        DateTimeOffset.Now ) ) ) ;
+        firstNotificationStarted.Wait ( ) ;
+        var secondPublish = Task.Run ( ( ) => gattObserver!.OnNext (
+            new GattCharacteristicValueChangedDetails ( Guid.NewGuid ( ) ,
+                                                        [ 5 , 6 , 7 , 8 ] ,
+                                                        DateTimeOffset.Now ) ) ) ;
+
+        await Task.Delay ( 50 ) ;
+        maximumActiveNotifications.Should ( ).Be ( 1 ) ;
+        allowFirstNotificationToFinish.Set ( ) ;
+        await Task.WhenAll ( firstPublish ,
+                             secondPublish ).WaitAsync ( TimeSpan.FromSeconds ( 5 ) ) ;
+
+        notificationCount.Should ( ).Be ( 2 ) ;
+        maximumActiveNotifications.Should ( ).Be ( 1 ) ;
+    }
+
+    [ TestMethod ]
     public async Task Refresh_WhenObserverDisposesInstance_CompletesWithoutReentrantLocking ( )
     {
         using var valueChanges = new Subject < GattCharacteristicValueChangedDetails > ( ) ;
@@ -512,17 +570,19 @@ public class ReferenceOutputTest
         notificationStarted.Wait ( ) ;
 
         using var disposeStarted = new ManualResetEventSlim ( ) ;
-        var disposeTask = Task.Run ( ( ) =>
+        var firstDisposeTask = Task.Run ( ( ) =>
         {
             disposeStarted.Set ( ) ;
             sut.Dispose ( ) ;
         } ) ;
+        var secondDisposeTask = Task.Run ( sut.Dispose ) ;
         disposeStarted.Wait ( ) ;
-        disposeTask.IsCompleted.Should ( ).BeFalse ( ) ;
+        firstDisposeTask.IsCompleted.Should ( ).BeFalse ( ) ;
 
         allowNotificationToFinish.Set ( ) ;
         await Task.WhenAll ( valueChangeTask ,
-                             disposeTask ) ;
+                             firstDisposeTask ,
+                             secondDisposeTask ).WaitAsync ( TimeSpan.FromSeconds ( 5 ) ) ;
 
         valueChanges.OnNext ( new GattCharacteristicValueChangedDetails ( Guid.NewGuid ( ) ,
                                                                            [ 5 , 6 , 7 , 8 ] ,
@@ -704,8 +764,26 @@ public class ReferenceOutputTest
                       .BeEquivalentTo ( RawValue1 ) ;
     }
 
+    private static void UpdateMaximum ( ref int maximum ,
+                                         int     value )
+    {
+        var currentMaximum = Volatile.Read ( ref maximum ) ;
+
+        while ( value > currentMaximum )
+        {
+            var observedMaximum = Interlocked.CompareExchange ( ref maximum ,
+                                                                 value ,
+                                                                 currentMaximum ) ;
+
+            if ( observedMaximum == currentMaximum )
+                return ;
+
+            currentMaximum = observedMaximum ;
+        }
+    }
+
     private ReferenceOutput CreateSut ( IScheduler                          scheduler ,
-                                        ISubject < RawValueChangedDetails > subject )
+                                         ISubject < RawValueChangedDetails > subject )
     {
         return new ReferenceOutput ( Logger ,
                                      scheduler ,
