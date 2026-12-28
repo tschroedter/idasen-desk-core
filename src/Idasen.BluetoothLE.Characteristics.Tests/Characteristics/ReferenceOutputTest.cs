@@ -3,6 +3,7 @@ using System.Reactive.Linq ;
 using System.Reactive.Subjects ;
 using FluentAssertions ;
 using Idasen.BluetoothLE.Characteristics.Characteristics ;
+using Idasen.BluetoothLE.Core.ServicesDiscovery.Wrappers ;
 using Microsoft.Reactive.Testing ;
 using NSubstitute ;
 
@@ -340,6 +341,37 @@ public class ReferenceOutputTest
 
         _subjectHeightSpeed.DidNotReceive ( )
                            .OnNext ( Arg.Any < RawValueChangedDetails > ( ) ) ;
+    }
+
+    [ TestMethod ]
+    public async Task Refresh_ForHeightSpeedRemoved_DisposesPreviousValueSubscription ( )
+    {
+        using var valueChanges = new Subject < GattCharacteristicValueChangedDetails > ( ) ;
+        using var outputChanges = new Subject < RawValueChangedDetails > ( ) ;
+        var scheduler = new TestScheduler ( ) ;
+        using var sut = CreateSut ( scheduler ,
+                                    outputChanges ) ;
+        CharacteristicWrapper1.ValueChanged.Returns ( valueChanges ) ;
+        ServiceWrapper.Uuid.Returns ( sut.GattServiceUuid ) ;
+
+        await sut.Initialize < ReferenceOutput > ( ).Refresh ( ) ;
+        scheduler.Start ( ) ;
+
+        var notifications = new List < RawValueChangedDetails > ( ) ;
+        using var outputSubscription = sut.HeightSpeedChanged.Subscribe ( notifications.Add ) ;
+        valueChanges.OnNext ( new GattCharacteristicValueChangedDetails ( Guid.NewGuid ( ) ,
+                                                                           [ 1 , 2 , 3 , 4 ] ,
+                                                                           DateTimeOffset.Now ) ) ;
+        notifications.Should ( ).ContainSingle ( ) ;
+
+        notifications.Clear ( ) ;
+        Wrappers.Remove ( ReferenceOutput.HeightSpeed ) ;
+        await sut.Refresh ( ) ;
+        valueChanges.OnNext ( new GattCharacteristicValueChangedDetails ( Guid.NewGuid ( ) ,
+                                                                           [ 5 , 6 , 7 , 8 ] ,
+                                                                           DateTimeOffset.Now ) ) ;
+
+        notifications.Should ( ).BeEmpty ( ) ;
     }
 
     [ TestMethod ]

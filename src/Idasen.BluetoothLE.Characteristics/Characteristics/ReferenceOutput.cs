@@ -81,6 +81,9 @@ public class ReferenceOutput
 
     public override async Task Refresh ( )
     {
+        _subscriber?.Dispose ( ) ;
+        _subscriber = null ;
+
         await base.Refresh ( ) ;
 
         if ( Characteristics == null )
@@ -99,8 +102,6 @@ public class ReferenceOutput
 
             return ;
         }
-
-        _subscriber?.Dispose ( ) ; // Attention: this is too hard to test
 
         _subscriber = heightAndSpeed.ValueChanged
                                     .SubscribeOn ( Scheduler )
