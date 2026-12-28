@@ -29,16 +29,7 @@ public class ReferenceOutput
     internal const string Mask        = "MASK" ;
     internal const string DetectMask  = "DETECT MASK" ;
 
-    private readonly ISubject < RawValueChangedDetails > _subjectHeightSpeed ;
-    private readonly SemaphoreSlim                       _refreshGate = new ( 1 , 1 ) ;
-    private readonly object                              _lifecycleGate = new ( ) ;
-    private readonly object                              _publishGate = new ( ) ;
-    private readonly Dictionary < int , int >            _activePublicationsByThread = new ( ) ;
-
-    private bool _disposed ;
-    private int  _activePublications ;
-
-    private IDisposable ? _subscriber ;
+    private readonly ReferenceOutputLifetime _lifetime ;
 
     public ReferenceOutput ( ILogger                              logger ,
                              IScheduler                           scheduler ,
@@ -59,10 +50,10 @@ public class ReferenceOutput
         Guard.ArgumentNotNull ( subjectHeightSpeed ,
                                 nameof ( subjectHeightSpeed ) ) ;
 
-        _subjectHeightSpeed = subjectHeightSpeed ;
+        _lifetime = new ReferenceOutputLifetime ( subjectHeightSpeed ) ;
     }
 
-    public IObservable < RawValueChangedDetails > HeightSpeedChanged => _subjectHeightSpeed ;
+    public IObservable < RawValueChangedDetails > HeightSpeedChanged => _lifetime.Notifications ;
 
     public override Guid GattServiceUuid { get ; } = Guid.Parse ( "99FA0020-338A-1024-8A49-009C0215F78A" ) ;
 
@@ -84,101 +75,14 @@ public class ReferenceOutput
         return this as T ?? throw new InvalidCastException ( $"Can't cast {GetType ( )} to {typeof ( T )}" ) ;
     }
 
-    public override async Task Refresh ( )
+    public override Task Refresh ( )
     {
-        await _refreshGate.WaitAsync ( ) ;
-
-        try
-        {
-            IDisposable ? previousSubscriber ;
-
-            lock ( _lifecycleGate )
-            {
-                if ( _disposed )
-                    return ;
-
-                previousSubscriber = _subscriber ;
-                _subscriber = null ;
-            }
-
-            previousSubscriber?.Dispose ( ) ;
-
-            await base.Refresh ( ) ;
-
-            if ( Characteristics == null )
-            {
-                Logger.Error ( "{Property} is null" ,
-                               nameof ( Characteristics ) ) ;
-
-                return ;
-            }
-
-            if ( ! Characteristics.Characteristics.TryGetValue ( HeightSpeed ,
-                                                                 out var heightAndSpeed ) )
-            {
-                Logger.Error ( "Failed to find characteristic for Height and Speed with key {Key}" ,
-                               HeightSpeed ) ;
-
-                return ;
-            }
-
-            var subscriber = heightAndSpeed.ValueChanged
-                                               .SubscribeOn ( Scheduler )
-                                               .Subscribe ( OnValueChanged ) ;
-            var disposeSubscriber = false ;
-
-            lock ( _lifecycleGate )
-            {
-                if ( _disposed )
-                    disposeSubscriber = true ;
-                else
-                    _subscriber = subscriber ;
-            }
-
-            if ( disposeSubscriber )
-            {
-                subscriber.Dispose ( ) ;
-                return ;
-            }
-
-            var rawValue = GetValueOrEmpty ( HeightSpeed ).ToArray ( ) ;
-
-            var details = new RawValueChangedDetails ( HeightSpeed ,
-                                                       rawValue ,
-                                                       DateTimeOffset.Now ,
-                                                       GattServiceUuid ) ;
-
-            Publish ( details ) ;
-        }
-        finally
-        {
-            _ = _refreshGate.Release ( ) ;
-        }
+        return _lifetime.RefreshAsync ( RefreshCore ) ;
     }
 
     protected override void Dispose ( bool disposing )
     {
-        IDisposable ? subscriber ;
-        var currentThreadId = Environment.CurrentManagedThreadId ;
-
-        lock ( _lifecycleGate )
-        {
-            if ( _disposed )
-                return ;
-
-            _disposed = true ;
-            subscriber = _subscriber ;
-            _subscriber = null ;
-
-            var currentThreadPublications = _activePublicationsByThread.GetValueOrDefault ( currentThreadId ) ;
-
-            while ( _activePublications > currentThreadPublications )
-                _ = Monitor.Wait ( _lifecycleGate ) ;
-        }
-
-        if ( disposing )
-            subscriber?.Dispose ( ) ;
-
+        _lifetime.Dispose ( disposing ) ;
         base.Dispose ( disposing ) ;
     }
 
@@ -190,6 +94,40 @@ public class ReferenceOutput
         DescriptionToUuid [ DetectMask ]  = Guid.Parse ( "99FA002A-338A-1024-8A49-009C0215F78A" ) ;
 
         return this as T ?? throw new InvalidCastException ( $"Can't cast {GetType ( )} to {typeof ( T )}" ) ;
+    }
+
+    private async Task < ReferenceOutputLifetime.RefreshResult > RefreshCore ( )
+    {
+        await base.Refresh ( ) ;
+
+        if ( Characteristics == null )
+        {
+            Logger.Error ( "{Property} is null" ,
+                           nameof ( Characteristics ) ) ;
+
+            return default ;
+        }
+
+        if ( ! Characteristics.Characteristics.TryGetValue ( HeightSpeed ,
+                                                             out var heightAndSpeed ) )
+        {
+            Logger.Error ( "Failed to find characteristic for Height and Speed with key {Key}" ,
+                           HeightSpeed ) ;
+
+            return default ;
+        }
+
+        var subscriber = heightAndSpeed.ValueChanged
+                                          .SubscribeOn ( Scheduler )
+                                          .Subscribe ( OnValueChanged ) ;
+        var rawValue = GetValueOrEmpty ( HeightSpeed ).ToArray ( ) ;
+        var details = new RawValueChangedDetails ( HeightSpeed ,
+                                                   rawValue ,
+                                                   DateTimeOffset.Now ,
+                                                   GattServiceUuid ) ;
+
+        return new ReferenceOutputLifetime.RefreshResult ( subscriber ,
+                                                           details ) ;
     }
 
     private void OnValueChanged ( GattCharacteristicValueChangedDetails details )
@@ -209,44 +147,6 @@ public class ReferenceOutput
             return ;
         }
 
-        Publish ( valueChanged ) ;
-    }
-
-    private void Publish ( RawValueChangedDetails details )
-    {
-        lock ( _publishGate )
-        {
-            var currentThreadId = Environment.CurrentManagedThreadId ;
-
-            lock ( _lifecycleGate )
-            {
-                if ( _disposed )
-                    return ;
-
-                _activePublications++ ;
-                _activePublicationsByThread [ currentThreadId ] =
-                    _activePublicationsByThread.GetValueOrDefault ( currentThreadId ) + 1 ;
-            }
-
-            try
-            {
-                _subjectHeightSpeed.OnNext ( details ) ;
-            }
-            finally
-            {
-                lock ( _lifecycleGate )
-                {
-                    _activePublications-- ;
-                    var threadPublications = _activePublicationsByThread [ currentThreadId ] - 1 ;
-
-                    if ( threadPublications == 0 )
-                        _ = _activePublicationsByThread.Remove ( currentThreadId ) ;
-                    else
-                        _activePublicationsByThread [ currentThreadId ] = threadPublications ;
-
-                    Monitor.PulseAll ( _lifecycleGate ) ;
-                }
-            }
-        }
+        _lifetime.Publish ( valueChanged ) ;
     }
 }
