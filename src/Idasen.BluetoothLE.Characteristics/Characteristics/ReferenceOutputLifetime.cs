@@ -126,11 +126,13 @@ internal sealed class ReferenceOutputLifetime
         lock ( _lifecycleGate )
         {
             if ( _disposed )
-                return ;
-
-            _disposed = true ;
-            subscriber = _subscriber ;
-            _subscriber = null ;
+                subscriber = null ;
+            else
+            {
+                _disposed = true ;
+                subscriber = _subscriber ;
+                _subscriber = null ;
+            }
 
             var currentThreadPublications = _activePublicationsByThread.GetValueOrDefault ( currentThreadId ) ;
 
