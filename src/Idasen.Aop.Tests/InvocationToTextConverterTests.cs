@@ -127,6 +127,22 @@ public class InvocationToTextConverterTests
     }
 
     [ TestMethod ]
+    public void Convert_SensitiveNumericParameter_IsRedacted ( )
+    {
+        var target    = new Sample ( ) ;
+        var proxy     = CreateProxy ( target ) ;
+        var converter = CreateConverter ( ) ;
+        const ulong address = 0x123456789ABC ;
+
+        var invocation = Intercept ( proxy ,
+                                     p => p.WithSensitiveAddress ( address ) ) ;
+        var text = converter.Convert ( invocation ) ;
+
+        text.Should ( ).Contain ( "deviceAddress=[REDACTED]" ) ;
+        text.Should ( ).NotContain ( address.ToString ( ) ) ;
+    }
+
+    [ TestMethod ]
     public void Convert_RefOut_Modifiers_AreIncluded ( )
     {
         var target    = new Sample ( ) ;
@@ -423,6 +439,10 @@ public class InvocationToTextConverterTests
         }
 
         public virtual void WithOrdinaryString ( string deviceAddress )
+        {
+        }
+
+        public virtual void WithSensitiveAddress ( ulong deviceAddress )
         {
         }
 

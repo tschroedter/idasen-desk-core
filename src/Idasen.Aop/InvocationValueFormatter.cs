@@ -11,7 +11,7 @@ internal sealed class InvocationValueFormatter
         if ( value is null )
             return "null" ;
 
-        if ( redactSensitiveData && value is string )
+        if ( redactSensitiveData )
             return "[REDACTED]" ;
 
         if ( value is Array array )
