@@ -142,6 +142,28 @@ public class CharacteristicBaseTest
     }
 
     [ TestMethod ]
+    public async Task Refresh_ForCharacteristicNoLongerAvailable_RemovesStaleRawValue ( )
+    {
+        using var sut = CreateSut ( ) ;
+
+        ServiceWrapper.Uuid
+                      .Returns ( sut.GattServiceUuid ) ;
+
+        await sut.Initialize < TestCharacteristicBase > ( )
+                 .Refresh ( ) ;
+        sut.RawValue
+           .Should ( )
+           .BeEquivalentTo ( RawValue1 ) ;
+
+        Wrappers.Clear ( ) ;
+        await sut.Refresh ( ) ;
+
+        sut.RawValue
+           .Should ( )
+           .BeEmpty ( ) ;
+    }
+
+    [ TestMethod ]
     public async Task TryWriteRawValue_ForKnownCharacteristics_WritesRawValuesAsync ( )
     {
         using var sut = CreateSut ( ) ;

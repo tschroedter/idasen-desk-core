@@ -144,6 +144,9 @@ public abstract class CharacteristicBase
 
         var keys = Characteristics.Characteristics.Keys.ToArray ( ) ;
 
+        foreach ( var staleKey in RawValues.Keys.Except ( keys ).ToArray ( ) )
+            _ = RawValues.Remove ( staleKey ) ;
+
         foreach ( var key in keys )
         {
             if ( ! Characteristics.Characteristics.TryGetValue ( key ,
