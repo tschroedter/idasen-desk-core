@@ -10,9 +10,11 @@ internal sealed class RawValueCacheRefresher
     private readonly ILogger                                  _logger ;
     private readonly IRawValueReader                          _rawValueReader ;
     private readonly object _refreshQueueGate = new ( ) ;
+    private readonly object _cacheGate        = new ( ) ;
 
     private ImmutableDictionary < string , IEnumerable < byte > > _rawValues = ImmutableDictionary < string , IEnumerable < byte > >.Empty ;
     private Task _refreshTail = Task.CompletedTask ;
+    private long _generation ;
 
     internal RawValueCacheRefresher ( ILogger         logger ,
                                       IRawValueReader rawValueReader )
@@ -22,6 +24,16 @@ internal sealed class RawValueCacheRefresher
     }
 
     internal IReadOnlyDictionary < string , IEnumerable < byte > > RawValues => Volatile.Read ( ref _rawValues ) ;
+
+    internal void Reset ( )
+    {
+        lock ( _cacheGate )
+        {
+            _generation++ ;
+            Volatile.Write ( ref _rawValues ,
+                             ImmutableDictionary < string , IEnumerable < byte > >.Empty ) ;
+        }
+    }
 
     internal async Task RefreshAsync ( IGattCharacteristicProvider characteristics ,
                                        IReadOnlyDictionary < string , Guid > mapping )
@@ -51,12 +63,18 @@ internal sealed class RawValueCacheRefresher
     private async Task RefreshCoreAsync ( IGattCharacteristicProvider characteristics ,
                                           IReadOnlyDictionary < string , Guid > mapping )
     {
+        long generation ;
+
+        lock ( _cacheGate )
+            generation = _generation ;
+
         characteristics.Refresh ( mapping ) ;
 
         var keys = characteristics.Characteristics.Keys.ToArray ( ) ;
 
         foreach ( var staleKey in _rawValues.Keys.Except ( keys ).ToArray ( ) )
-            Publish ( _rawValues.Remove ( staleKey ) ) ;
+            Publish ( generation ,
+                      _rawValues.Remove ( staleKey ) ) ;
 
         foreach ( var key in keys )
         {
@@ -73,21 +91,30 @@ internal sealed class RawValueCacheRefresher
                             key ,
                             characteristic.Uuid ) ;
 
-            Publish ( _rawValues.SetItem ( key ,
+            Publish ( generation ,
+                      _rawValues.SetItem ( key ,
                                            CharacteristicBase.RawArrayEmpty ) ) ;
 
             (bool success , byte [ ] value) result = await _rawValueReader.TryReadValueAsync ( characteristic ) ;
 
-            Publish ( _rawValues.SetItem ( key ,
+            Publish ( generation ,
+                      _rawValues.SetItem ( key ,
                                            result.success
                                                ? result.value
                                                : CharacteristicBase.RawArrayEmpty ) ) ;
         }
     }
 
-    private void Publish ( ImmutableDictionary < string , IEnumerable < byte > > rawValues )
+    private void Publish ( long generation ,
+                           ImmutableDictionary < string , IEnumerable < byte > > rawValues )
     {
-        Volatile.Write ( ref _rawValues ,
-                         rawValues ) ;
+        lock ( _cacheGate )
+        {
+            if ( generation != _generation )
+                return ;
+
+            Volatile.Write ( ref _rawValues ,
+                             rawValues ) ;
+        }
     }
 }

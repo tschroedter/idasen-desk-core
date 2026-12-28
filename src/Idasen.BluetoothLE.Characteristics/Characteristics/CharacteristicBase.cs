@@ -116,6 +116,7 @@ public abstract class CharacteristicBase
 
                 WithMapping < T > ( ) ;
                 Characteristics = characteristics ;
+                _rawValueCacheRefresher.Reset ( ) ;
 
                 return this as T ?? throw new InvalidCastException ( $"Can't cast {GetType ( )} to {typeof ( T )}" ) ;
             }

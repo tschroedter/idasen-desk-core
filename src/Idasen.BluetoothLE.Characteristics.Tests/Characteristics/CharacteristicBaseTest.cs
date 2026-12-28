@@ -141,11 +141,13 @@ public class CharacteristicBaseTest
     }
 
     [ TestMethod ]
-    public void Initialize_AfterReconnect_ResolvesCurrentProvider ( )
+    public async Task Initialize_AfterReconnect_ResolvesCurrentProviderAndClearsCache ( )
     {
         using var sut = CreateSut ( ) ;
         ServiceWrapper.Uuid.Returns ( sut.GattServiceUuid ) ;
         sut.Initialize < TestCharacteristicBase > ( ) ;
+        await sut.Refresh ( ) ;
+        sut.RawValue.Should ( ).BeEquivalentTo ( RawValue1 ) ;
         var firstProvider = sut.Characteristics ;
 
         var reconnectedService = Substitute.For < IGattDeviceServiceWrapper > ( ) ;
@@ -161,7 +163,49 @@ public class CharacteristicBaseTest
 
         sut.Characteristics.Should ( ).BeSameAs ( reconnectedProvider ) ;
         sut.Characteristics.Should ( ).NotBeSameAs ( firstProvider ) ;
+        sut.RawValue.Should ( ).BeEmpty ( ) ;
         ProviderFactory.Received ( 1 ).Create ( reconnectedResult ) ;
+    }
+
+    [ TestMethod ]
+    public async Task Initialize_AfterReconnect_ClearsStaleCacheAndIgnoresOldRefresh ( )
+    {
+        using var sut = CreateSut ( ) ;
+        ServiceWrapper.Uuid.Returns ( sut.GattServiceUuid ) ;
+        sut.Initialize < TestCharacteristicBase > ( ) ;
+
+        await sut.Refresh ( ) ;
+        sut.RawValue.Should ( ).BeEquivalentTo ( RawValue1 ) ;
+
+        var readStarted = new TaskCompletionSource ( TaskCreationOptions.RunContinuationsAsynchronously ) ;
+        var readResult = new TaskCompletionSource < (bool , byte [ ]) > ( TaskCreationOptions.RunContinuationsAsynchronously ) ;
+        RawValueReader.TryReadValueAsync ( CharacteristicWrapper1 )
+                      .Returns ( _ =>
+                      {
+                          readStarted.TrySetResult ( ) ;
+                          return readResult.Task ;
+                      } ) ;
+
+        var oldRefresh = sut.Refresh ( ) ;
+        await readStarted.Task ;
+
+        var reconnectedService = Substitute.For < IGattDeviceServiceWrapper > ( ) ;
+        var reconnectedResult  = Substitute.For < IGattCharacteristicsResultWrapper > ( ) ;
+        var reconnectedProvider = Substitute.For < IGattCharacteristicProvider > ( ) ;
+        reconnectedProvider.Characteristics.Returns ( new Dictionary < string , IGattCharacteristicWrapper > ( ) ) ;
+        reconnectedService.Uuid.Returns ( sut.GattServiceUuid ) ;
+        ProviderFactory.Create ( reconnectedResult ).Returns ( reconnectedProvider ) ;
+        WrappersReadOnly.Remove ( ServiceWrapper ) ;
+        WrappersReadOnly.Add ( reconnectedService ,
+                               reconnectedResult ) ;
+
+        sut.Initialize < TestCharacteristicBase > ( ) ;
+
+        sut.RawValue.Should ( ).BeEmpty ( ) ;
+        sut.Characteristics.Should ( ).BeSameAs ( reconnectedProvider ) ;
+        readResult.SetResult ( ( true , RawValue2 ) ) ;
+        await oldRefresh ;
+        sut.RawValue.Should ( ).BeEmpty ( ) ;
     }
 
     [ TestMethod ]
