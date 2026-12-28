@@ -58,6 +58,9 @@ internal sealed class RawValueCacheRefresher
 
         try
         {
+            if ( ! IsCurrentGeneration ( generation ) )
+                return ;
+
             await RefreshCoreAsync ( characteristics ,
                                      mapping ,
                                      generation ) ;
@@ -107,6 +110,12 @@ internal sealed class RawValueCacheRefresher
                                                ? result.value
                                                : CharacteristicBase.RawArrayEmpty ) ) ;
         }
+    }
+
+    private bool IsCurrentGeneration ( long generation )
+    {
+        lock ( _cacheGate )
+            return generation == _generation ;
     }
 
     private void Publish ( long generation ,

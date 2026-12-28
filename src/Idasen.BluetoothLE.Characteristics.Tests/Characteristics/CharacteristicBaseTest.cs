@@ -215,6 +215,7 @@ public class CharacteristicBaseTest
         readResult.SetResult ( ( true , RawValue1 ) ) ;
         await Task.WhenAll ( inFlightOldRefresh ,
                              queuedOldRefresh ) ;
+        CharacteristicProvider.Received ( 2 ).Refresh ( Arg.Any < IReadOnlyDictionary < string , Guid > > ( ) ) ;
         sut.RawValue.Should ( ).BeEmpty ( ) ;
     }
 
