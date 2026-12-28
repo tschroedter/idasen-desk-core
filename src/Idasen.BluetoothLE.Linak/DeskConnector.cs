@@ -199,10 +199,8 @@ public class DeskConnector
     {
         if ( disposing )
         {
-            _finishedSubscription?.Dispose ( ) ;
             _refreshedSubscription?.Dispose ( ) ;
-            _deskLocker?.Dispose ( ) ;
-            _deskMover?.Dispose ( ) ;
+            DisposeMovementComponents ( ) ;
             DisposeHeightAndSpeedSubscriptions ( ) ;
             _heightAndSpeed?.Dispose ( ) ;
             _subscriber?.Dispose ( ) ;
@@ -340,6 +338,8 @@ public class DeskConnector
 
     private void InitializeMovementComponents ( IDeskHeightAndSpeed heightAndSpeed )
     {
+        DisposeMovementComponents ( ) ;
+
         var executor = _commandExecutorFactory.Create ( _deskCharacteristics.Control ) ;
         _deskMover = _moverFactory.Create ( executor ,
                                             heightAndSpeed ) ??
@@ -357,6 +357,17 @@ public class DeskConnector
                                                   heightAndSpeed ) ;
 
         _deskLocker.Initialize ( ) ;
+    }
+
+    private void DisposeMovementComponents ( )
+    {
+        _finishedSubscription?.Dispose ( ) ;
+        _deskLocker?.Dispose ( ) ;
+        _deskMover?.Dispose ( ) ;
+
+        _finishedSubscription = null ;
+        _deskLocker          = null ;
+        _deskMover            = null ;
     }
 
     private void OnDeviceNameChanged ( IEnumerable < byte > value )

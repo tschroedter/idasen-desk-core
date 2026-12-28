@@ -595,16 +595,30 @@ public sealed class DeskConnectorTests : IDisposable
     }
 
     [ TestMethod ]
-    public async Task MultipleRefresh_DisposesHeightAndSpeed_And_ReInitializes ( )
+    public async Task MultipleRefresh_DisposesPreviousComponentsAndForwardsOnlyCurrentFinishedEvent ( )
     {
-        var sut = CreateSut ( ) ;
+        using var sut = CreateSut ( ) ;
+        var       secondMover = Substitute.For < IDeskMover > ( ) ;
+        using var secondFinished = new Subject < uint > ( ) ;
+        var       secondLocker = Substitute.For < IDeskLocker > ( ) ;
+        var       finishedValues = new List < uint > ( ) ;
+        secondMover.Finished.Returns ( secondFinished ) ;
+        _moverFactory.Create ( _executor ,
+                               _heightAndSpeed ).Returns ( _mover ,
+                                                           secondMover ) ;
+        _deskLockerFactory.Create ( _mover ,
+                                    _executor ,
+                                    _heightAndSpeed ).Returns ( _deskLocker ,
+                                                                secondLocker ) ;
+        using var finishedSubscription = sut.FinishedChanged.Subscribe ( finishedValues.Add ) ;
 
         await InvokeOnGattServicesRefreshedAsync ( sut ,
                                                    GattCommunicationStatus.Success ) ;
         await InvokeOnGattServicesRefreshedAsync ( sut ,
                                                    GattCommunicationStatus.Success ) ;
 
-        // Before disposing sut, first refresh should have initialized once, second refresh disposes and re-initializes
+        _mover.Received ( 1 ).Dispose ( ) ;
+        _deskLocker.Received ( 1 ).Dispose ( ) ;
         _heightAndSpeed.Received ( 2 ).Initialize ( ) ;
         _heightAndSpeed.Received ( 1 ).Dispose ( ) ;
         _deskCharacteristics.Received ( 2 ).Initialize ( _device ) ;
@@ -629,7 +643,9 @@ public sealed class DeskConnectorTests : IDisposable
                 .Which.Should ( )
                 .Match < HeightSpeedDetails > ( value => value.Height == 150u && value.Speed == 10 ) ;
 
-        sut.Dispose ( ) ;
+        _moverFinished.OnNext ( 111u ) ;
+        secondFinished.OnNext ( 222u ) ;
+        finishedValues.Should ( ).Equal ( 222u ) ;
     }
 
     [ TestMethod ]
