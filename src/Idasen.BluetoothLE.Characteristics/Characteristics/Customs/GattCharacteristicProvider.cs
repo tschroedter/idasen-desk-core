@@ -67,14 +67,19 @@ public class GattCharacteristicProvider
                         _gattCharacteristics ) ;
 
         _characteristics.Clear ( ) ;
+        _properties.Clear ( ) ;
         _unavailable.Clear ( ) ;
+
+        var characteristicsByUuid = new Dictionary < Guid , IGattCharacteristicWrapper > ( ) ;
+
+        foreach ( var characteristic in _gattCharacteristics.Characteristics )
+            _ = characteristicsByUuid.TryAdd ( characteristic.Uuid ,
+                                               characteristic ) ;
 
         foreach ( var keyValuePair in customCharacteristic )
         {
-            var characteristic = _gattCharacteristics.Characteristics
-                                                     .FirstOrDefault ( x => x.Uuid == keyValuePair.Value ) ;
-
-            if ( characteristic != null )
+            if ( characteristicsByUuid.TryGetValue ( keyValuePair.Value ,
+                                                     out var characteristic ) )
             {
                 _logger.Debug ( "Found characteristic {Uuid} for description '{Key}'" ,
                                 characteristic.Uuid ,

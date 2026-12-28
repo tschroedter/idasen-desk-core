@@ -223,6 +223,75 @@ public class GattCharacteristicProviderTests
     }
 
     [ TestMethod ]
+    public void Refresh_ForChangedMapping_RemovesStaleCharacteristicsAndProperties ( )
+    {
+        _characteristic1.CharacteristicProperties
+                        .Returns ( GattCharacteristicProperties.Read ) ;
+        _characteristic2.CharacteristicProperties
+                        .Returns ( GattCharacteristicProperties.Write ) ;
+        _expectedCharacteristics.Add ( _characteristic1 ) ;
+        _foundCharacteristicsDictionary.Add ( Description1 ,
+                                              _characteristics1Uuid ) ;
+
+        var sut = CreateSut ( ) ;
+        sut.Refresh ( _customs ) ;
+
+        _expectedCharacteristics.Clear ( ) ;
+        _expectedCharacteristics.Add ( _characteristic2 ) ;
+        _foundCharacteristicsDictionary [ Description1 ] = _characteristics2Uuid ;
+        sut.Refresh ( _customs ) ;
+
+        sut.Characteristics [ Description1 ]
+           .Should ( )
+           .Be ( _characteristic2 ) ;
+        sut.Properties [ Description1 ]
+           .Should ( )
+           .Be ( GattCharacteristicProperties.Write ) ;
+    }
+
+    [ TestMethod ]
+    public void Refresh_ForRemovedMapping_RemovesStaleProperties ( )
+    {
+        _characteristic1.CharacteristicProperties
+                        .Returns ( GattCharacteristicProperties.Read ) ;
+        _expectedCharacteristics.Add ( _characteristic1 ) ;
+        _foundCharacteristicsDictionary.Add ( Description1 ,
+                                              _characteristics1Uuid ) ;
+
+        var sut = CreateSut ( ) ;
+        sut.Refresh ( _customs ) ;
+
+        _foundCharacteristicsDictionary.Clear ( ) ;
+        _foundCharacteristicsDictionary.Add ( Description2 ,
+                                              _characteristics2Uuid ) ;
+        sut.Refresh ( _customs ) ;
+
+        sut.Characteristics.Should ( ).NotContainKey ( Description1 ) ;
+        sut.Properties.Should ( ).NotContainKey ( Description1 ) ;
+        sut.UnavailableCharacteristics.Should ( ).ContainSingle ( )
+           .Which.Should ( ).Be ( Description2 ) ;
+    }
+
+    [ TestMethod ]
+    public void Refresh_ForDuplicateDiscoveredUuid_UsesFirstCharacteristic ( )
+    {
+        _expectedCharacteristics.Add ( _characteristic1 ) ;
+        _expectedCharacteristics.Add ( _customCharacteristic1 ) ;
+        _characteristic1.Uuid.Returns ( _characteristics1Uuid ) ;
+        _customCharacteristic1.Uuid.Returns ( _characteristics1Uuid ) ;
+        _foundCharacteristicsDictionary.Add ( Description1 ,
+                                              _characteristics1Uuid ) ;
+
+        var sut = CreateSut ( ) ;
+
+        sut.Refresh ( _customs ) ;
+
+        sut.Characteristics [ Description1 ]
+           .Should ( )
+           .Be ( _characteristic1 ) ;
+    }
+
+    [ TestMethod ]
     public void Refresh_ForReadOnlyDictionaryNotContainingExpectedCharacteristics_UnavailableCharacteristics ( )
     {
         _foundCharacteristicsDictionary.Add ( Description1 ,
