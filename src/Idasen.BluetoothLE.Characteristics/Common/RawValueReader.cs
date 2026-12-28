@@ -53,6 +53,9 @@ public sealed class RawValueReader
         Guard.ArgumentNotNull ( characteristic ,
                                 nameof ( characteristic ) ) ;
 
+        if ( SupportsRead ( characteristic ) )
+            return await ReadValue ( characteristic ) ;
+
         if ( SupportsNotify ( characteristic ) )
         {
             _logger.Warning ( "GattCharacteristic {CharacteristicUuid} doesn't support {UnsupportedOperation} but supports {SupportedOperation}" ,
@@ -62,9 +65,6 @@ public sealed class RawValueReader
 
             return ( false , ArrayEmpty ) ; // need to subscribe to value change
         }
-
-        if ( SupportsRead ( characteristic ) )
-            return await ReadValue ( characteristic ) ;
 
         _logger.Debug ( "GattCharacteristic {CharacteristicUuid} doesn't support {UnsupportedOperation}" ,
                         characteristic.Uuid ,

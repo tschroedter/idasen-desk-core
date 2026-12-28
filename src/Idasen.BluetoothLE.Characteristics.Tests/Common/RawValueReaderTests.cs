@@ -88,6 +88,31 @@ public class RawValueReaderTests
     }
 
     [ TestMethod ]
+    public async Task TryReadValueAsync_ForSupportsReadAndNotify_ReadsValue ( )
+    {
+        var sut            = CreateSut ( ) ;
+        var result         = Substitute.For < IGattReadResultWrapper > ( ) ;
+        var characteristic = Substitute.For < IGattCharacteristicWrapper > ( ) ;
+        var bytes           = new byte [ ] { 1 , 2 , 3 } ;
+
+        WithTryReadValueResult ( _reader ,
+                                 bytes ) ;
+
+        result.Status
+              .Returns ( GattCommunicationStatus.Success ) ;
+
+        characteristic.WithCharacteristicProperties ( GattCharacteristicProperties.Read |
+                                                       GattCharacteristicProperties.Notify )
+                      .WithReadValueAsyncResult ( result ) ;
+
+        var (success , value) = await sut.TryReadValueAsync ( characteristic ) ;
+
+        success.Should ( ).BeTrue ( ) ;
+        value.Should ( ).BeEquivalentTo ( bytes ) ;
+        await characteristic.Received ( 1 ).ReadValueAsync ( ) ;
+    }
+
+    [ TestMethod ]
     public async Task TryReadValueAsync_ForNotSupportingRead_False ( )
     {
         var sut            = CreateSut ( ) ;
