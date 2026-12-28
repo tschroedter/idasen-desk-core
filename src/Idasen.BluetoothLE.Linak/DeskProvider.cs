@@ -183,6 +183,14 @@ public class DeskProvider
 
     internal void DoTryGetDesk ( CancellationToken token )
     {
+        DoTryGetDesk ( static ( handles , timeout ) => WaitHandle.WaitAny ( handles ,
+                                                                            timeout ) ,
+                       token ) ;
+    }
+
+    internal void DoTryGetDesk ( Func < WaitHandle [ ] , int , int > waitAny ,
+                                 CancellationToken                    token )
+    {
         // Fast-path exit if already detected or canceled
         if ( Desk != null ||
              token.IsCancellationRequested )
@@ -206,8 +214,8 @@ public class DeskProvider
             _logger.Information ( "Trying to find desk" ) ;
 
             // Wait for either the desk-detected event or cancellation
-            var index = WaitHandle.WaitAny ( handles ,
-                                             currentWaitMs ) ;
+            var index = waitAny ( handles ,
+                                  currentWaitMs ) ;
 
             // If cancellation was signaled, leave immediately
             if ( index == 1 )

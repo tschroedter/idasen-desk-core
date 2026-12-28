@@ -334,64 +334,31 @@ public class DeskProviderTests
     }
 
     [ TestMethod ]
-    public void DoTryGetDesk_WithExponentialBackoff_StartsWithInitialWait ( )
+    public void DoTryGetDesk_WithExponentialBackoff_DoublesWaitAndCapsAtMaximum ( )
     {
         using var sut    = CreateSut ( ) ;
         using var source = new CancellationTokenSource ( ) ;
+        var waits = new List < int > ( ) ;
 
-        // Safety timeout so the test doesn't hang
-        source.CancelAfter ( TimeSpan.FromSeconds ( 2 ) ) ;
+        sut.DoTryGetDesk ( ( _ , timeout ) =>
+                           {
+                               waits.Add ( timeout ) ;
 
-        var startTime = DateTime.UtcNow ;
-        sut.DoTryGetDesk ( source.Token ) ;
-        var elapsed = DateTime.UtcNow - startTime ;
+                               if ( waits.Count == 7 )
+                                   source.Cancel ( ) ;
 
-        // Should wait at least the initial 1 second (with small tolerance)
-        elapsed.Should ( )
-               .BeGreaterThan ( TimeSpan.FromMilliseconds ( 900 ) ) ;
-    }
+                               return WaitHandle.WaitTimeout ;
+                           } ,
+                           source.Token ) ;
 
-    [ TestMethod ]
-    public void DoTryGetDesk_WithExponentialBackoff_DoublesWaitTimeOnTimeout ( )
-    {
-        using var sut    = CreateSut ( ) ;
-        using var source = new CancellationTokenSource ( ) ;
-
-        // Safety timeout - allow enough time for several exponential backoff iterations
-        // 1s + 2s + 4s = 7s, so we set a 10s timeout
-        source.CancelAfter ( TimeSpan.FromSeconds ( 10 ) ) ;
-
-        var startTime = DateTime.UtcNow ;
-        sut.DoTryGetDesk ( source.Token ) ;
-        var elapsed = DateTime.UtcNow - startTime ;
-
-        // Should wait at least 1s + 2s + 4s = 7s (with tolerance)
-        // This verifies exponential backoff is happening: 1s → 2s → 4s → ...
-        elapsed.Should ( )
-               .BeGreaterThan ( TimeSpan.FromMilliseconds ( 6500 ) ) ;
-    }
-
-    [ TestMethod ]
-    public void DoTryGetDesk_WithExponentialBackoff_CapsAtMaximumWait ( )
-    {
-        using var sut    = CreateSut ( ) ;
-        using var source = new CancellationTokenSource ( ) ;
-
-        // Test that backoff caps at 16 seconds max
-        // Wait sequence: 1s, 2s, 4s, 8s, 16s, 16s, 16s...
-        // We'll cancel after ~40 seconds to verify the cap is working
-        source.CancelAfter ( TimeSpan.FromSeconds ( 40 ) ) ;
-
-        var startTime = DateTime.UtcNow ;
-        sut.DoTryGetDesk ( source.Token ) ;
-        var elapsed = DateTime.UtcNow - startTime ;
-
-        // After 1+2+4+8+16 = 31s, next waits should be capped at 16s
-        // So elapsed should be at least 31s but less than 50s (not exponentially growing)
-        elapsed.Should ( )
-               .BeGreaterThan ( TimeSpan.FromSeconds ( 29 ) )
-               .And
-               .BeLessThan ( TimeSpan.FromSeconds ( 50 ) ) ;
+        waits.Should ( )
+             .Equal ( 1000 ,
+                      2000 ,
+                      4000 ,
+                      8000 ,
+                      16000 ,
+                      16000 ,
+                      16000 ) ;
     }
 
     [ TestMethod ]
