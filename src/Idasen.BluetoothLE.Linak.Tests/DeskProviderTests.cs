@@ -393,20 +393,20 @@ public class DeskProviderTests
     {
         using var sut    = CreateSut ( ) ;
         using var source = new CancellationTokenSource ( ) ;
+        var       waitCount = 0 ;
 
-        var startTime = DateTime.UtcNow ;
+        sut.DoTryGetDesk ( ( handles , _ ) =>
+                           {
+                               waitCount++ ;
+                               source.Cancel ( ) ;
 
-        // Start waiting and cancel immediately
-        var waitTask = Task.Run ( ( ) => { sut.DoTryGetDesk ( source.Token ) ; } ) ;
-        source.Cancel ( ) ;
+                               return WaitHandle.WaitAny ( handles ,
+                                                           0 ) ;
+                           } ,
+                           source.Token ) ;
 
-        waitTask.Wait ( TimeSpan.FromSeconds ( 2 ) ) ;
-        var elapsed = DateTime.UtcNow - startTime ;
-
-        // Should exit quickly when cancelled, not wait for timeout
-        elapsed.Should ( )
-               .BeLessThan ( TimeSpan.FromMilliseconds ( 500 ) ) ;
-
+        waitCount.Should ( )
+                 .Be ( 1 ) ;
         sut.Desk
            .Should ( )
            .BeNull ( ) ;
@@ -415,21 +415,22 @@ public class DeskProviderTests
     [ TestMethod ]
     public void DoTryGetDesk_WithExponentialBackoff_ExitsImmediatelyIfDeskAlreadySet ( )
     {
-        var       desk   = Substitute.For < IDesk > ( ) ;
-        using var sut    = CreateSut ( ) ;
-        using var source = new CancellationTokenSource ( ) ;
+        var       desk = Substitute.For < IDesk > ( ) ;
+        using var sut  = CreateSut ( ) ;
+        var       waitCount = 0 ;
 
         // Pre-set the desk
         sut.OnDeskDetected ( desk ) ;
 
-        var startTime = DateTime.UtcNow ;
-        sut.DoTryGetDesk ( source.Token ) ;
-        var elapsed = DateTime.UtcNow - startTime ;
+        sut.DoTryGetDesk ( ( _ , _ ) =>
+                           {
+                               waitCount++ ;
+                               return WaitHandle.WaitTimeout ;
+                           } ,
+                           CancellationToken.None ) ;
 
-        // Should exit immediately without any waiting
-        elapsed.Should ( )
-               .BeLessThan ( TimeSpan.FromMilliseconds ( 100 ) ) ;
-
+        waitCount.Should ( )
+                 .Be ( 0 ) ;
         sut.Desk
            .Should ( )
            .Be ( desk ) ;
