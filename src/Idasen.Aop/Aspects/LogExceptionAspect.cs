@@ -18,25 +18,31 @@ public sealed class LogExceptionAspect ( ILogger                    logger ,
                                          IInvocationToTextConverter converter )
     : IInterceptor
 {
+    private readonly IInvocationToTextConverter _converter =
+        converter ?? throw new ArgumentNullException ( nameof ( converter ) ) ;
+
+    private readonly ILogger _logger = logger ?? throw new ArgumentNullException ( nameof ( logger ) ) ;
+
     /// <summary>
     ///     Proceeds with the invocation and logs an error if an exception is thrown.
     /// </summary>
     /// <param name="invocation">The intercepted method invocation.</param>
     public void Intercept ( IInvocation invocation )
     {
+        ArgumentNullException.ThrowIfNull ( invocation ) ;
+
         try
         {
-#pragma warning disable CA1062
             invocation.Proceed ( ) ;
-#pragma warning restore CA1062
         }
 #pragma warning disable CA1031
         catch ( Exception exception )
 #pragma warning restore CA1031
         {
-            logger.Error ( exception ,
-                           "{Invocation}" ,
-                           converter.Convert ( invocation ) ) ;
+            _logger.Error ( exception ,
+                            "{Invocation}" ,
+                            _converter.Convert ( invocation ) ) ;
+            throw ;
         }
     }
 }
