@@ -3,6 +3,7 @@
 using System.Diagnostics.CodeAnalysis ;
 using Castle.DynamicProxy ;
 using Idasen.Aop.Interfaces ;
+using JetBrains.Annotations ;
 using Serilog ;
 
 namespace Idasen.Aop.Aspects ;
@@ -14,6 +15,7 @@ namespace Idasen.Aop.Aspects ;
 /// <param name="logger">Logger used to write error messages.</param>
 /// <param name="converter">Converter that formats the intercepted invocation.</param>
 [ ExcludeFromCodeCoverage ]
+[ UsedImplicitly ]
 public sealed class LogExceptionAspect ( ILogger                    logger ,
                                          IInvocationToTextConverter converter )
     : IInterceptor
