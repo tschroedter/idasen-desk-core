@@ -38,6 +38,7 @@ public class DeskConnector
     private IDisposable ?         _finishedSubscription ;
     private IDeskHeightAndSpeed ? _heightAndSpeed ;
     private IDisposable ?         _subscriber ;
+    private int                   _disposed ;
 
     /// <summary>
     ///     Initializes a new instance of the <see cref="DeskConnector" /> class.
@@ -117,6 +118,9 @@ public class DeskConnector
     /// <inheritdoc />
     public void Connect ( )
     {
+        ObjectDisposedException.ThrowIf ( Volatile.Read ( ref _disposed ) != 0 ,
+                                          this ) ;
+
         _device.Connect ( ) ;
     }
 
@@ -197,6 +201,10 @@ public class DeskConnector
 
     protected virtual void Dispose ( bool disposing )
     {
+        if ( Interlocked.Exchange ( ref _disposed ,
+                                    1 ) != 0 )
+            return ;
+
         if ( disposing )
         {
             _refreshedSubscription?.Dispose ( ) ;
@@ -214,7 +222,8 @@ public class DeskConnector
 
     private bool TryGetDeskMover ( out IDeskMover ? deskMover )
     {
-        if ( _deskMover == null )
+        if ( Volatile.Read ( ref _disposed ) != 0 ||
+             _deskMover == null )
         {
             _logger.Error ( "Desk needs to be refreshed first" ) ;
 
@@ -230,7 +239,8 @@ public class DeskConnector
 
     private bool TryGetDeskLocker ( out IDeskLocker ? deskLocker )
     {
-        if ( _deskLocker == null )
+        if ( Volatile.Read ( ref _disposed ) != 0 ||
+             _deskLocker == null )
         {
             _logger.Error ( "Desk needs to be refreshed first" ) ;
 
@@ -246,6 +256,9 @@ public class DeskConnector
 
     private async Task OnGattServicesRefreshed ( GattCommunicationStatus status )
     {
+        if ( Volatile.Read ( ref _disposed ) != 0 )
+            return ;
+
         try
         {
             if ( status != GattCommunicationStatus.Success )
@@ -256,6 +269,9 @@ public class DeskConnector
         }
         catch ( Exception e )
         {
+            if ( Volatile.Read ( ref _disposed ) != 0 )
+                return ;
+
             const string message = "Failed to refresh Gatt services" ;
 
             if ( _logger.IsEnabled ( LogEventLevel.Debug ) )
@@ -281,6 +297,10 @@ public class DeskConnector
 
         InitializeDeskCharacteristics ( ) ;
         await _deskCharacteristics.Refresh ( ).ConfigureAwait ( false ) ;
+
+        if ( Volatile.Read ( ref _disposed ) != 0 )
+            return ;
+
         var heightAndSpeed = InitializeHeightAndSpeed ( ) ;
         InitializeMovementComponents ( heightAndSpeed ) ;
 

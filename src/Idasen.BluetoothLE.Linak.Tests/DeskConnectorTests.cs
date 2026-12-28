@@ -310,11 +310,18 @@ public sealed class DeskConnectorTests : IDisposable
                                                         ( ) => deviceNameCompleted = true ) ;
 
         sut.Dispose ( ) ;
+        sut.Dispose ( ) ;
+        await InvokeOnGattServicesRefreshedAsync ( sut ,
+                                                   GattCommunicationStatus.Success ) ;
 
-        _deskLocker.Received ( ).Dispose ( ) ;
-        _mover.Received ( ).Dispose ( ) ;
-        _heightAndSpeed.Received ( ).Dispose ( ) ;
-        _device.Received ( ).Dispose ( ) ;
+        _deskLocker.Received ( 1 ).Dispose ( ) ;
+        _mover.Received ( 1 ).Dispose ( ) ;
+        _heightAndSpeed.Received ( 1 ).Dispose ( ) ;
+        _device.Received ( 1 ).Dispose ( ) ;
+        await _deskCharacteristics.Received ( 1 ).Refresh ( ) ;
+        var connectAfterDispose = ( ) => sut.Connect ( ) ;
+        connectAfterDispose.Should ( ).Throw < ObjectDisposedException > ( ) ;
+        _device.DidNotReceive ( ).Connect ( ) ;
 
         finishedCompleted.Should ( ).BeTrue ( ) ;
         deviceNameCompleted.Should ( ).BeTrue ( ) ;
