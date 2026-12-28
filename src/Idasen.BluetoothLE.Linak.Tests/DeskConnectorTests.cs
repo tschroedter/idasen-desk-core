@@ -340,27 +340,24 @@ public sealed class DeskConnectorTests : IDisposable
     public async Task SpeedChanged_Forwarded ( )
     {
         using var sut = CreateSut ( ) ;
-
-        int ?     receivedSpeed = null ;
-        using var subscription  = sut.SpeedChanged.Subscribe ( v => receivedSpeed = v ) ;
+        var       receivedSpeed = new TaskCompletionSource < int > ( TaskCreationOptions.RunContinuationsAsynchronously ) ;
+        using var subscription  = sut.SpeedChanged.Subscribe ( v => receivedSpeed.TrySetResult ( v ) ) ;
 
         await InvokeOnGattServicesRefreshedAsync ( sut ,
                                                    GattCommunicationStatus.Success ) ;
 
         _speedChanged.OnNext ( 10 ) ;
 
-        await Task.Delay ( 10 ) ; // Ensure the value is propagated
-
-        receivedSpeed.Should ( ).Be ( 10 ) ;
+        var speed = await receivedSpeed.Task.WaitAsync ( TimeSpan.FromSeconds ( 5 ) ) ;
+        speed.Should ( ).Be ( 10 ) ;
     }
 
     [ TestMethod ]
     public async Task HeightAndSpeedChanged_Forwarded ( )
     {
         using var sut = CreateSut ( ) ;
-
-        HeightSpeedDetails ? receivedDetails = null ;
-        using var            subscription    = sut.HeightAndSpeedChanged.Subscribe ( v => receivedDetails = v ) ;
+        var       receivedDetails = new TaskCompletionSource < HeightSpeedDetails > ( TaskCreationOptions.RunContinuationsAsynchronously ) ;
+        using var subscription = sut.HeightAndSpeedChanged.Subscribe ( v => receivedDetails.TrySetResult ( v ) ) ;
 
         await InvokeOnGattServicesRefreshedAsync ( sut ,
                                                    GattCommunicationStatus.Success ) ;
@@ -370,44 +367,38 @@ public sealed class DeskConnectorTests : IDisposable
                                                5 ) ;
         _heightAndSpeedChanged.OnNext ( details ) ;
 
-        await Task.Delay ( 10 ) ; // Ensure the value is propagated
-
-        receivedDetails.Should ( ).NotBeNull ( ) ;
-        receivedDetails!.Height.Should ( ).Be ( 100u ) ;
-        receivedDetails.Speed.Should ( ).Be ( 5 ) ;
+        var received = await receivedDetails.Task.WaitAsync ( TimeSpan.FromSeconds ( 5 ) ) ;
+        received.Height.Should ( ).Be ( 100u ) ;
+        received.Speed.Should ( ).Be ( 5 ) ;
     }
 
     [ TestMethod ]
     public async Task FinishedChanged_Forwarded ( )
     {
         using var sut = CreateSut ( ) ;
-
-        uint ?    receivedFinished = null ;
-        using var subscription     = sut.FinishedChanged.Subscribe ( v => receivedFinished = v ) ;
+        var       receivedFinished = new TaskCompletionSource < uint > ( TaskCreationOptions.RunContinuationsAsynchronously ) ;
+        using var subscription = sut.FinishedChanged.Subscribe ( v => receivedFinished.TrySetResult ( v ) ) ;
 
         await InvokeOnGattServicesRefreshedAsync ( sut ,
                                                    GattCommunicationStatus.Success ) ;
 
         _moverFinished.OnNext ( 123u ) ;
 
-        await Task.Delay ( 10 ) ; // Ensure the value is propagated
-
-        receivedFinished.Should ( ).Be ( 123u ) ;
+        var finished = await receivedFinished.Task.WaitAsync ( TimeSpan.FromSeconds ( 5 ) ) ;
+        finished.Should ( ).Be ( 123u ) ;
     }
 
     [ TestMethod ]
     public async Task RefreshedChanged_Forwarded ( )
     {
         using var sut = CreateSut ( ) ;
-
-        bool ?    receivedRefreshed = null ;
-        using var subscription      = sut.RefreshedChanged.Subscribe ( v => receivedRefreshed = v ) ;
+        var       receivedRefreshed = new TaskCompletionSource < bool > ( TaskCreationOptions.RunContinuationsAsynchronously ) ;
+        using var subscription = sut.RefreshedChanged.Subscribe ( v => receivedRefreshed.TrySetResult ( v ) ) ;
 
         _refreshedSubject.OnNext ( true ) ;
 
-        await Task.Delay ( 10 ) ; // Ensure the value is propagated
-
-        receivedRefreshed.Should ( ).BeTrue ( ) ;
+        var refreshed = await receivedRefreshed.Task.WaitAsync ( TimeSpan.FromSeconds ( 5 ) ) ;
+        refreshed.Should ( ).BeTrue ( ) ;
     }
 
     [ TestMethod ]
