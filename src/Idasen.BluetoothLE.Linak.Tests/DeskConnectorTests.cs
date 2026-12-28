@@ -328,6 +328,47 @@ public sealed class DeskConnectorTests : IDisposable
     }
 
     [ TestMethod ]
+    public async Task ConcurrentRefreshes_AreSerialized ( )
+    {
+        using var sut = CreateSut ( ) ;
+        var       firstRefreshCompletion = new TaskCompletionSource ( TaskCreationOptions.RunContinuationsAsynchronously ) ;
+        var       secondRefreshCompletion = new TaskCompletionSource ( TaskCreationOptions.RunContinuationsAsynchronously ) ;
+        var       firstRefreshStarted = new TaskCompletionSource ( TaskCreationOptions.RunContinuationsAsynchronously ) ;
+        var       secondRefreshStarted = new TaskCompletionSource ( TaskCreationOptions.RunContinuationsAsynchronously ) ;
+        var       refreshCount = 0 ;
+        _deskCharacteristics.Refresh ( ).Returns ( _ =>
+        {
+            if ( Interlocked.Increment ( ref refreshCount ) == 1 )
+            {
+                firstRefreshStarted.TrySetResult ( ) ;
+                return firstRefreshCompletion.Task ;
+            }
+
+            secondRefreshStarted.TrySetResult ( ) ;
+            return secondRefreshCompletion.Task ;
+        } ) ;
+
+        var firstRefresh = InvokeOnGattServicesRefreshedAsync ( sut ,
+                                                                GattCommunicationStatus.Success ) ;
+        await firstRefreshStarted.Task.WaitAsync ( TimeSpan.FromSeconds ( 5 ) ) ;
+
+        var secondRefresh = InvokeOnGattServicesRefreshedAsync ( sut ,
+                                                                 GattCommunicationStatus.Success ) ;
+        refreshCount.Should ( ).Be ( 1 ) ;
+        _heightAndSpeedFactory.DidNotReceive ( ).Create ( _referenceOutput ) ;
+
+        firstRefreshCompletion.SetResult ( ) ;
+        await firstRefresh ;
+        await secondRefreshStarted.Task.WaitAsync ( TimeSpan.FromSeconds ( 5 ) ) ;
+        refreshCount.Should ( ).Be ( 2 ) ;
+
+        secondRefreshCompletion.SetResult ( ) ;
+        await secondRefresh ;
+
+        _heightAndSpeed.Received ( 2 ).Initialize ( ) ;
+    }
+
+    [ TestMethod ]
     public async Task Dispose_DuringRefresh_DoesNotRecreateComponentsAfterRefreshCompletes ( )
     {
         using var sut = CreateSut ( ) ;

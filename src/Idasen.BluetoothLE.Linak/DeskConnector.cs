@@ -30,6 +30,8 @@ public class DeskConnector
     private readonly IScheduler                        _scheduler ;
     private readonly IDeskConnectorSubjects            _subjects ;
     private readonly object                            _lifecycleGate = new ( ) ;
+    private readonly SemaphoreSlim                     _refreshGate = new ( 1 ,
+                                                                              1 ) ;
     private          IDeskLocker ?                     _deskLocker ;
 
     private IDeskMover ?          _deskMover ;
@@ -283,35 +285,44 @@ public class DeskConnector
 
     private async Task DoRefresh ( GattCommunicationStatus status )
     {
-        Task refreshTask ;
+        await _refreshGate.WaitAsync ( ).ConfigureAwait ( false ) ;
 
-        lock ( _lifecycleGate )
+        try
         {
-            if ( Volatile.Read ( ref _disposed ) != 0 )
-                return ;
+            Task refreshTask ;
 
-            _logger.Information ( "[{Id}] ConnectionStatus={ConnectionStatus} GattCommunicationStatus={Status} DeviceGattStatus={DeviceGattStatus}" ,
-                                  _device.Id ,
-                                  _device.ConnectionStatus ,
-                                  status ,
-                                  _device.GattCommunicationStatus ) ;
+            lock ( _lifecycleGate )
+            {
+                if ( Volatile.Read ( ref _disposed ) != 0 )
+                    return ;
 
-            InitializeDeskCharacteristics ( ) ;
-            refreshTask = _deskCharacteristics.Refresh ( ) ;
+                _logger.Information ( "[{Id}] ConnectionStatus={ConnectionStatus} GattCommunicationStatus={Status} DeviceGattStatus={DeviceGattStatus}" ,
+                                      _device.Id ,
+                                      _device.ConnectionStatus ,
+                                      status ,
+                                      _device.GattCommunicationStatus ) ;
+
+                InitializeDeskCharacteristics ( ) ;
+                refreshTask = _deskCharacteristics.Refresh ( ) ;
+            }
+
+            await refreshTask.ConfigureAwait ( false ) ;
+
+            lock ( _lifecycleGate )
+            {
+                if ( Volatile.Read ( ref _disposed ) != 0 )
+                    return ;
+
+                var heightAndSpeed = InitializeHeightAndSpeed ( ) ;
+                InitializeMovementComponents ( heightAndSpeed ) ;
+
+                _subjects.RefreshedChanged
+                         .OnNext ( true ) ;
+            }
         }
-
-        await refreshTask.ConfigureAwait ( false ) ;
-
-        lock ( _lifecycleGate )
+        finally
         {
-            if ( Volatile.Read ( ref _disposed ) != 0 )
-                return ;
-
-            var heightAndSpeed = InitializeHeightAndSpeed ( ) ;
-            InitializeMovementComponents ( heightAndSpeed ) ;
-
-            _subjects.RefreshedChanged
-                     .OnNext ( true ) ;
+            _ = _refreshGate.Release ( ) ;
         }
     }
 
