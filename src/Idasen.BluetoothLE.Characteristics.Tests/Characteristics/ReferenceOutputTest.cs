@@ -375,6 +375,44 @@ public class ReferenceOutputTest
     }
 
     [ TestMethod ]
+    public async Task ValueChanged_ForSingleUseValue_EnumeratesOnceAndNotifies ( )
+    {
+        using var valueChanges = new Subject < GattCharacteristicValueChangedDetails > ( ) ;
+        using var outputChanges = new Subject < RawValueChangedDetails > ( ) ;
+        var scheduler = new TestScheduler ( ) ;
+        using var sut = CreateSut ( scheduler ,
+                                    outputChanges ) ;
+        CharacteristicWrapper1.ValueChanged.Returns ( valueChanges ) ;
+        ServiceWrapper.Uuid.Returns ( sut.GattServiceUuid ) ;
+
+        await sut.Initialize < ReferenceOutput > ( ).Refresh ( ) ;
+        scheduler.Start ( ) ;
+
+        var notifications = new List < RawValueChangedDetails > ( ) ;
+        using var outputSubscription = sut.HeightSpeedChanged.Subscribe ( notifications.Add ) ;
+        var enumerationCount = 0 ;
+
+        IEnumerable < byte > GetSingleUseValue ( )
+        {
+            if ( ++enumerationCount > 1 )
+                throw new InvalidOperationException ( "The value can only be enumerated once." ) ;
+
+            yield return 1 ;
+            yield return 2 ;
+            yield return 3 ;
+            yield return 4 ;
+        }
+
+        valueChanges.OnNext ( new GattCharacteristicValueChangedDetails ( Guid.NewGuid ( ) ,
+                                                                           GetSingleUseValue ( ) ,
+                                                                           DateTimeOffset.Now ) ) ;
+
+        enumerationCount.Should ( ).Be ( 1 ) ;
+        notifications.Should ( ).ContainSingle ( )
+                     .Which.Value.Should ( ).BeEquivalentTo ( new byte [ ] { 1 , 2 , 3 , 4 } ) ;
+    }
+
+    [ TestMethod ]
     public async Task Refresh_ForCharacteristicsHeightSpeedFound_Notifies ( )
     {
         using var sut = CreateSut ( ) ;

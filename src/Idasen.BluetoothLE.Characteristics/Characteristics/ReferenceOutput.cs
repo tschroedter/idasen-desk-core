@@ -142,23 +142,23 @@ public class ReferenceOutput
 
     private void OnValueChanged ( GattCharacteristicValueChangedDetails details )
     {
+        var rawValue = details.Value.ToArray ( ) ;
+
         Logger.Debug ( "Value={ValueHex}, Timestamp={Timestamp}, Uuid={Uuid}" ,
-                       details.Value.ToHex ( ) ,
+                       rawValue.ToHex ( ) ,
                        details.Timestamp ,
                        details.Uuid ) ;
 
-        var count = details.Value.Count ( ) ;
-
-        if ( count != 4 )
+        if ( rawValue.Length != 4 )
         {
             Logger.Error ( "Failed, expected 4 bytes but received {Count}" ,
-                           count ) ;
+                           rawValue.Length ) ;
 
             return ;
         }
 
         var valueChanged = new RawValueChangedDetails ( HeightSpeed ,
-                                                        details.Value ,
+                                                        rawValue ,
                                                         details.Timestamp ,
                                                         details.Uuid ) ;
 
