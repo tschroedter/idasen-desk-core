@@ -499,15 +499,32 @@ public class ReferenceOutputTest
             new GattCharacteristicValueChangedDetails ( Guid.NewGuid ( ) ,
                                                         [ 1 , 2 , 3 , 4 ] ,
                                                         DateTimeOffset.Now ) ) ) ;
-        firstNotificationStarted.Wait ( ) ;
-        var secondPublish = Task.Run ( ( ) => gattObserver!.OnNext (
-            new GattCharacteristicValueChangedDetails ( Guid.NewGuid ( ) ,
-                                                        [ 5 , 6 , 7 , 8 ] ,
-                                                        DateTimeOffset.Now ) ) ) ;
+        firstNotificationStarted.Wait ( TimeSpan.FromSeconds ( 5 ) )
+                               .Should ( )
+                               .BeTrue ( ) ;
+        Thread ? secondPublisherThread = null ;
+        var secondPublish = Task.Run ( ( ) =>
+        {
+            secondPublisherThread = Thread.CurrentThread ;
+            gattObserver!.OnNext ( new GattCharacteristicValueChangedDetails ( Guid.NewGuid ( ) ,
+                                                                               [ 5 , 6 , 7 , 8 ] ,
+                                                                               DateTimeOffset.Now ) ) ;
+        } ) ;
 
-        await Task.Delay ( 50 ) ;
-        maximumActiveNotifications.Should ( ).Be ( 1 ) ;
-        allowFirstNotificationToFinish.Set ( ) ;
+        try
+        {
+            SpinWait.SpinUntil ( ( ) => secondPublisherThread != null &&
+                                        ( secondPublisherThread.ThreadState & ThreadState.WaitSleepJoin ) != 0 ,
+                                 TimeSpan.FromSeconds ( 5 ) )
+                     .Should ( )
+                     .BeTrue ( ) ;
+            maximumActiveNotifications.Should ( ).Be ( 1 ) ;
+        }
+        finally
+        {
+            allowFirstNotificationToFinish.Set ( ) ;
+        }
+
         await Task.WhenAll ( firstPublish ,
                              secondPublish ).WaitAsync ( TimeSpan.FromSeconds ( 5 ) ) ;
 
