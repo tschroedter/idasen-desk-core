@@ -4,6 +4,7 @@ using System.Runtime.InteropServices.WindowsRuntime ;
 using Autofac.Extras.DynamicProxy ;
 using Idasen.Aop.Aspects ;
 using Idasen.BluetoothLE.Characteristics.Common ;
+using Idasen.BluetoothLE.Characteristics.Characteristics.Customs ;
 using Idasen.BluetoothLE.Characteristics.Interfaces.Characteristics ;
 using Idasen.BluetoothLE.Characteristics.Interfaces.Characteristics.Customs ;
 using Idasen.BluetoothLE.Characteristics.Interfaces.Common ;
@@ -27,6 +28,7 @@ public abstract class CharacteristicBase
                                                                             .ToArray ( ) ;
 
     private readonly ICharacteristicBaseToStringConverter _toStringConverter ;
+    private readonly GattServiceProviderResolver           _serviceProviderResolver ;
 
     internal readonly Dictionary < string , IEnumerable < byte > >
         RawValues = new( ) ;
@@ -58,11 +60,13 @@ public abstract class CharacteristicBase
         Guard.ArgumentNotNull ( descriptionToUuid ,
                                 nameof ( descriptionToUuid ) ) ;
 
-        Device             = device ;
-        Logger             = logger ;
-        Scheduler          = scheduler ;
-        ProviderFactory    = providerFactory ;
-        RawValueReader     = valueHandler.RawValueReader ;
+        Device                  = device ;
+        Logger                  = logger ;
+        Scheduler               = scheduler ;
+        ProviderFactory         = providerFactory ;
+        _serviceProviderResolver = new GattServiceProviderResolver ( logger ,
+                                                                      providerFactory ) ;
+        RawValueReader          = valueHandler.RawValueReader ;
         RawValueWriter     = valueHandler.RawValueWriter ;
         _toStringConverter = toStringConverter ;
         DescriptionToUuid  = descriptionToUuid ;
@@ -94,33 +98,8 @@ public abstract class CharacteristicBase
         Guard.ArgumentNotNull ( GattServiceUuid ,
                                 nameof ( GattServiceUuid ) ) ;
 
-        var (service , characteristicsResultWrapper) = Device.GattServices
-                                                             .FirstOrDefault ( x => x.Key.Uuid ==
-                                                                                    GattServiceUuid ) ;
-
-        if ( service == null )
-        {
-            foreach ( var service1 in Device.GattServices )
-            {
-                Logger.Debug ( "Service: DeviceId = {DeviceId}, Uuid = {Uuid}" ,
-                               service1.Key.DeviceId ,
-                               service1.Key.Uuid ) ;
-
-                foreach ( var characteristic in service1.Value.Characteristics )
-                    Logger.Debug ( "Characteristic: {ServiceUuid} {Uuid} {UserDescription}" ,
-                                   characteristic.ServiceUuid ,
-                                   characteristic.Uuid ,
-                                   characteristic.UserDescription ) ;
-            }
-
-            throw new InvalidOperationException ( "Failed, can't find GattDeviceService for " +
-                                                  $"UUID {GattServiceUuid}" ) ;
-        }
-
-        Logger.Debug ( "Found GattDeviceService with UUID {Uuid}" ,
-                       GattServiceUuid ) ;
-
-        Characteristics = ProviderFactory.Create ( characteristicsResultWrapper ) ;
+        Characteristics = _serviceProviderResolver.Resolve ( Device ,
+                                                               GattServiceUuid ) ;
 
         WithMapping < T > ( ) ;
 

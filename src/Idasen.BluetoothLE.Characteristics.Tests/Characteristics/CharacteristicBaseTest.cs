@@ -62,6 +62,11 @@ public class CharacteristicBaseTest
     public void Initialize_ForKnownGattServiceUuid_AddsKeyToDescriptionToUuid ( )
     {
         using var sut = CreateSut ( ) ;
+        var unrelatedService = Substitute.For < IGattDeviceServiceWrapper > ( ) ;
+        var unrelatedResult  = Substitute.For < IGattCharacteristicsResultWrapper > ( ) ;
+        unrelatedService.Uuid.Returns ( Guid.NewGuid ( ) ) ;
+        WrappersReadOnly.Add ( unrelatedService ,
+                               unrelatedResult ) ;
 
         ServiceWrapper.Uuid
                       .Returns ( sut.GattServiceUuid ) ;
@@ -70,6 +75,11 @@ public class CharacteristicBaseTest
            .DescriptionToUuid [ TestCharacteristicBase.RawValueKey ]
            .Should ( )
            .Be ( GattCharacteristicUuid ) ;
+
+        ProviderFactory.Received ( 1 )
+                        .Create ( ResultWrapper ) ;
+        ProviderFactory.DidNotReceive ( )
+                        .Create ( unrelatedResult ) ;
     }
 
     [ TestMethod ]
