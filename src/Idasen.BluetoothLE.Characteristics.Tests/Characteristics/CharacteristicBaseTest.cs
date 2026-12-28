@@ -3,6 +3,7 @@ using Windows.Storage.Streams ;
 using FluentAssertions ;
 using Idasen.BluetoothLE.Characteristics.Characteristics ;
 using Idasen.BluetoothLE.Characteristics.Characteristics.Customs ;
+using Idasen.BluetoothLE.Characteristics.Interfaces.Characteristics.Customs ;
 using Idasen.BluetoothLE.Core.Interfaces.ServicesDiscovery.Wrappers ;
 using Idasen.TestLogger ;
 using JetBrains.Annotations ;
@@ -125,7 +126,7 @@ public class CharacteristicBaseTest
     }
 
     [ TestMethod ]
-    public void Initialize_WhenCalledConcurrently_ResolvesProviderOnce ( )
+    public void Initialize_WhenCalledConcurrently_ResolvesProviderForEachCall ( )
     {
         using var sut = CreateSut ( ) ;
         ServiceWrapper.Uuid.Returns ( sut.GattServiceUuid ) ;
@@ -136,7 +137,31 @@ public class CharacteristicBaseTest
                        index => initialized [ index ] = sut.Initialize < TestCharacteristicBase > ( ) ) ;
 
         initialized.Should ( ).OnlyContain ( instance => ReferenceEquals ( instance , sut ) ) ;
-        ProviderFactory.Received ( 1 ).Create ( ResultWrapper ) ;
+        ProviderFactory.Received ( initialized.Length ).Create ( ResultWrapper ) ;
+    }
+
+    [ TestMethod ]
+    public void Initialize_AfterReconnect_ResolvesCurrentProvider ( )
+    {
+        using var sut = CreateSut ( ) ;
+        ServiceWrapper.Uuid.Returns ( sut.GattServiceUuid ) ;
+        sut.Initialize < TestCharacteristicBase > ( ) ;
+        var firstProvider = sut.Characteristics ;
+
+        var reconnectedService = Substitute.For < IGattDeviceServiceWrapper > ( ) ;
+        var reconnectedResult  = Substitute.For < IGattCharacteristicsResultWrapper > ( ) ;
+        var reconnectedProvider = Substitute.For < IGattCharacteristicProvider > ( ) ;
+        reconnectedService.Uuid.Returns ( sut.GattServiceUuid ) ;
+        ProviderFactory.Create ( reconnectedResult ).Returns ( reconnectedProvider ) ;
+        WrappersReadOnly.Remove ( ServiceWrapper ) ;
+        WrappersReadOnly.Add ( reconnectedService ,
+                               reconnectedResult ) ;
+
+        sut.Initialize < TestCharacteristicBase > ( ) ;
+
+        sut.Characteristics.Should ( ).BeSameAs ( reconnectedProvider ) ;
+        sut.Characteristics.Should ( ).NotBeSameAs ( firstProvider ) ;
+        ProviderFactory.Received ( 1 ).Create ( reconnectedResult ) ;
     }
 
     [ TestMethod ]

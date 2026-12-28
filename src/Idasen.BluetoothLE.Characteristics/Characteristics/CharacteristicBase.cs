@@ -93,7 +93,7 @@ public abstract class CharacteristicBase
     ///     and applying the mapping for type <typeparamref name="T" />. Returns this instance cast to
     ///     <typeparamref name="T" />.
     /// </summary>
-    /// <remarks>Repeated calls reuse the provider created by the first successful initialization.</remarks>
+    /// <remarks>Repeated calls resolve the current GATT service provider, allowing recovery after a device reconnect.</remarks>
     /// <typeparam name="T">The characteristic-specific type to cast and return.</typeparam>
     /// <returns>This instance cast to <typeparamref name="T" />.</returns>
     /// <exception cref="ArgumentException">Thrown if the GATT service with <see cref="GattServiceUuid" /> cannot be found.</exception>
@@ -108,17 +108,14 @@ public abstract class CharacteristicBase
         {
             lock ( _initializationGate )
             {
-                if ( Characteristics == null )
-                {
-                    Guard.ArgumentNotNull ( GattServiceUuid ,
-                                            nameof ( GattServiceUuid ) ) ;
+                Guard.ArgumentNotNull ( GattServiceUuid ,
+                                        nameof ( GattServiceUuid ) ) ;
 
-                    var characteristics = _serviceProviderResolver.Resolve ( Device ,
-                                                                            GattServiceUuid ) ;
+                var characteristics = _serviceProviderResolver.Resolve ( Device ,
+                                                                        GattServiceUuid ) ;
 
-                    WithMapping < T > ( ) ;
-                    Characteristics = characteristics ;
-                }
+                WithMapping < T > ( ) ;
+                Characteristics = characteristics ;
 
                 return this as T ?? throw new InvalidCastException ( $"Can't cast {GetType ( )} to {typeof ( T )}" ) ;
             }
