@@ -70,6 +70,22 @@ public class SimpleKeysAndValuesBaseTests
     }
 
     [ TestMethod ]
+    public void Keys_ForDictionaryChangedAfterCall_ReturnsSnapshot ( )
+    {
+        var sut = new TestSimpleKeysAndValuesBase ( ) ;
+        var key1 = "k1" ;
+        var key2 = "k2" ;
+        sut [ key1 ] = Guid.NewGuid ( ) ;
+
+        var keys = sut.Keys ;
+
+        sut [ key2 ] = Guid.NewGuid ( ) ;
+
+        keys.Should ( )
+            .BeEquivalentTo ( key1 ) ;
+    }
+
+    [ TestMethod ]
     public void GetKeys_ForInvoked_ReturnsKeys ( )
     {
         var sut = new TestSimpleKeysAndValuesBase ( ) ;
