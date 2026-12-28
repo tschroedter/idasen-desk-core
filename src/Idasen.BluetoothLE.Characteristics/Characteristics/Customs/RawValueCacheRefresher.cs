@@ -9,6 +9,9 @@ internal sealed class RawValueCacheRefresher
     private readonly ILogger                                  _logger ;
     private readonly IRawValueReader                          _rawValueReader ;
     private readonly Dictionary < string , IEnumerable < byte > > _rawValues ;
+    private readonly object                                     _refreshQueueGate = new ( ) ;
+
+    private Task _refreshTail = Task.CompletedTask ;
 
     internal RawValueCacheRefresher ( ILogger                                  logger ,
                                       IRawValueReader                          rawValueReader ,
@@ -21,6 +24,31 @@ internal sealed class RawValueCacheRefresher
 
     internal async Task RefreshAsync ( IGattCharacteristicProvider characteristics ,
                                        IReadOnlyDictionary < string , Guid > mapping )
+    {
+        Task previousRefresh ;
+        var refreshCompletion = new TaskCompletionSource ( TaskCreationOptions.RunContinuationsAsynchronously ) ;
+
+        lock ( _refreshQueueGate )
+        {
+            previousRefresh = _refreshTail ;
+            _refreshTail = refreshCompletion.Task ;
+        }
+
+        await previousRefresh ;
+
+        try
+        {
+            await RefreshCoreAsync ( characteristics ,
+                                     mapping ) ;
+        }
+        finally
+        {
+            refreshCompletion.TrySetResult ( ) ;
+        }
+    }
+
+    private async Task RefreshCoreAsync ( IGattCharacteristicProvider characteristics ,
+                                          IReadOnlyDictionary < string , Guid > mapping )
     {
         characteristics.Refresh ( mapping ) ;
 

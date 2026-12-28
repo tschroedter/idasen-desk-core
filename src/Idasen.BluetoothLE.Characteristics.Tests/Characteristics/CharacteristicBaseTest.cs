@@ -2,6 +2,7 @@ using System.Runtime.Versioning ;
 using Windows.Storage.Streams ;
 using FluentAssertions ;
 using Idasen.BluetoothLE.Characteristics.Characteristics ;
+using Idasen.BluetoothLE.Characteristics.Characteristics.Customs ;
 using Idasen.BluetoothLE.Core.Interfaces.ServicesDiscovery.Wrappers ;
 using Idasen.TestLogger ;
 using JetBrains.Annotations ;
@@ -134,6 +135,52 @@ public class CharacteristicBaseTest
                              .Refresh ( Arg.Is < IReadOnlyDictionary < string , Guid > > (
                                  mapping => mapping.ContainsKey ( TestCharacteristicBase.RawValueKey ) &&
                                             mapping [ TestCharacteristicBase.RawValueKey ] == GattCharacteristicUuid ) ) ;
+    }
+
+    [ TestMethod ]
+    public async Task Refresh_WhenOverlapping_SerializesReadsAndKeepsLastCacheValue ( )
+    {
+        var rawValues = new Dictionary < string , IEnumerable < byte > >
+        {
+            [ TestCharacteristicBase.RawValueKey ] = CharacteristicBase.RawArrayEmpty
+        } ;
+        var refresher = new RawValueCacheRefresher ( Logger ,
+                                                     RawValueReader ,
+                                                     rawValues ) ;
+        var firstReadStarted = new TaskCompletionSource ( TaskCreationOptions.RunContinuationsAsynchronously ) ;
+        var secondReadStarted = new TaskCompletionSource ( TaskCreationOptions.RunContinuationsAsynchronously ) ;
+        var firstReadResult = new TaskCompletionSource < (bool , byte [ ]) > ( TaskCreationOptions.RunContinuationsAsynchronously ) ;
+        var readCount = 0 ;
+        RawValueReader.TryReadValueAsync ( CharacteristicWrapper1 )
+                      .Returns ( _ =>
+                      {
+                          readCount++ ;
+
+                          if ( readCount == 1 )
+                          {
+                              firstReadStarted.TrySetResult ( ) ;
+                              return firstReadResult.Task ;
+                          }
+
+                          secondReadStarted.TrySetResult ( ) ;
+                          return Task.FromResult ( ( true , RawValue2 ) ) ;
+                      } ) ;
+
+        var firstRefresh = refresher.RefreshAsync ( CharacteristicProvider ,
+                                                    DescriptionToUuid.GetReadOnlyDictionary ( ) ) ;
+        await firstReadStarted.Task ;
+        var secondRefresh = refresher.RefreshAsync ( CharacteristicProvider ,
+                                                     DescriptionToUuid.GetReadOnlyDictionary ( ) ) ;
+
+        readCount.Should ( ).Be ( 1 ) ;
+        firstReadResult.SetResult ( ( true , RawValue1 ) ) ;
+        await secondReadStarted.Task ;
+        await Task.WhenAll ( firstRefresh ,
+                             secondRefresh ) ;
+
+        rawValues [ TestCharacteristicBase.RawValueKey ]
+           .Should ( )
+           .BeEquivalentTo ( RawValue2 ) ;
     }
 
     [ TestMethod ]
