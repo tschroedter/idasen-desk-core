@@ -203,9 +203,7 @@ public class DeskConnector
             _refreshedSubscription?.Dispose ( ) ;
             _deskLocker?.Dispose ( ) ;
             _deskMover?.Dispose ( ) ;
-            _disposableHeightAndSpeed?.Dispose ( ) ;
-            _disposableSpeed?.Dispose ( ) ;
-            _disposableHeight?.Dispose ( ) ;
+            DisposeHeightAndSpeedSubscriptions ( ) ;
             _heightAndSpeed?.Dispose ( ) ;
             _subscriber?.Dispose ( ) ;
             _subscriber = null ;
@@ -307,6 +305,7 @@ public class DeskConnector
 
     private IDeskHeightAndSpeed InitializeHeightAndSpeed ( )
     {
+        DisposeHeightAndSpeedSubscriptions ( ) ;
         _heightAndSpeed?.Dispose ( ) ;
         var heightAndSpeed = _heightAndSpeedFactory.Create ( _deskCharacteristics.ReferenceOutput ) ;
         heightAndSpeed.Initialize ( ) ;
@@ -326,6 +325,17 @@ public class DeskConnector
                                                                                     .OnNext ( details ) ) ;
 
         return heightAndSpeed ;
+    }
+
+    private void DisposeHeightAndSpeedSubscriptions ( )
+    {
+        _disposableHeightAndSpeed?.Dispose ( ) ;
+        _disposableSpeed?.Dispose ( ) ;
+        _disposableHeight?.Dispose ( ) ;
+
+        _disposableHeightAndSpeed = null ;
+        _disposableSpeed          = null ;
+        _disposableHeight         = null ;
     }
 
     private void InitializeMovementComponents ( IDeskHeightAndSpeed heightAndSpeed )

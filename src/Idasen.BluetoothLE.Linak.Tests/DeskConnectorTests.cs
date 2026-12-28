@@ -610,6 +610,25 @@ public sealed class DeskConnectorTests : IDisposable
         _deskCharacteristics.Received ( 2 ).Initialize ( _device ) ;
         await _deskCharacteristics.Received ( 2 ).Refresh ( ) ;
 
+        var heights = new List < uint > ( ) ;
+        var speeds = new List < int > ( ) ;
+        var details = new List < HeightSpeedDetails > ( ) ;
+        using var heightSubscription = sut.HeightChanged.Subscribe ( heights.Add ) ;
+        using var speedSubscription = sut.SpeedChanged.Subscribe ( speeds.Add ) ;
+        using var detailsSubscription = sut.HeightAndSpeedChanged.Subscribe ( details.Add ) ;
+
+        _heightChanged.OnNext ( 150u ) ;
+        _speedChanged.OnNext ( 10 ) ;
+        _heightAndSpeedChanged.OnNext ( new HeightSpeedDetails ( DateTimeOffset.Now ,
+                                                                 150u ,
+                                                                 10 ) ) ;
+
+        heights.Should ( ).Equal ( 150u ) ;
+        speeds.Should ( ).Equal ( 10 ) ;
+        details.Should ( ).ContainSingle ( )
+                .Which.Should ( )
+                .Match < HeightSpeedDetails > ( value => value.Height == 150u && value.Speed == 10 ) ;
+
         sut.Dispose ( ) ;
     }
 
