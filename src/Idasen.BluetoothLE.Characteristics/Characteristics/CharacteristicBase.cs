@@ -29,8 +29,9 @@ public abstract class CharacteristicBase
 
     private readonly ICharacteristicBaseToStringConverter _toStringConverter ;
     private readonly GattServiceProviderResolver           _serviceProviderResolver ;
-    private readonly RawValueCacheRefresher                _rawValueCacheRefresher ;
-    private readonly object                                 _initializationGate = new ( ) ;
+    private readonly RawValueCacheRefresher _rawValueCacheRefresher ;
+    private readonly object                  _initializationGate = new ( ) ;
+    private readonly object                  _providerGate      = new ( ) ;
 
     // The high bit closes admission; the lower bits count operations admitted before disposal.
     private const long DisposedState = long.MinValue ;
@@ -111,14 +112,31 @@ public abstract class CharacteristicBase
                 Guard.ArgumentNotNull ( GattServiceUuid ,
                                         nameof ( GattServiceUuid ) ) ;
 
-                Characteristics = null ;
-                _rawValueCacheRefresher.Reset ( ) ;
+                IGattCharacteristicProvider characteristics ;
 
-                var characteristics = _serviceProviderResolver.Resolve ( Device ,
+                try
+                {
+                    characteristics = _serviceProviderResolver.Resolve ( Device ,
                                                                         GattServiceUuid ) ;
 
-                WithMapping < T > ( ) ;
-                Characteristics = characteristics ;
+                    WithMapping < T > ( ) ;
+                }
+                catch
+                {
+                    lock ( _providerGate )
+                    {
+                        Characteristics = null ;
+                        _rawValueCacheRefresher.Reset ( ) ;
+                    }
+
+                    throw ;
+                }
+
+                lock ( _providerGate )
+                {
+                    _rawValueCacheRefresher.Reset ( ) ;
+                    Characteristics = characteristics ;
+                }
 
                 return this as T ?? throw new InvalidCastException ( $"Can't cast {GetType ( )} to {typeof ( T )}" ) ;
             }
@@ -139,16 +157,25 @@ public abstract class CharacteristicBase
 
         try
         {
-            if ( Characteristics == null )
-            {
-                Logger.Error ( "{Property} is null" ,
-                               nameof ( Characteristics ) ) ;
+            Task refresh ;
 
-                return ;
+            lock ( _providerGate )
+            {
+                var characteristics = Characteristics ;
+
+                if ( characteristics == null )
+                {
+                    Logger.Error ( "{Property} is null" ,
+                                   nameof ( Characteristics ) ) ;
+
+                    return ;
+                }
+
+                refresh = _rawValueCacheRefresher.RefreshAsync ( characteristics ,
+                                                                 DescriptionToUuid.GetReadOnlyDictionary ( ) ) ;
             }
 
-            await _rawValueCacheRefresher.RefreshAsync ( Characteristics ,
-                                                          DescriptionToUuid.GetReadOnlyDictionary ( ) ) ;
+            await refresh ;
         }
         finally
         {
@@ -177,9 +204,15 @@ public abstract class CharacteristicBase
 
         try
         {
+            IGattCharacteristicProvider ? characteristics;
+
+            lock ( _providerGate )
+                characteristics = Characteristics ;
+
             try
             {
-                return await DoTryWriteValueAsync ( key ,
+                return await DoTryWriteValueAsync ( characteristics ,
+                                                    key ,
                                                     bytes ) ;
             }
             catch ( Exception e )
@@ -202,10 +235,12 @@ public abstract class CharacteristicBase
         }
     }
 
-    private async Task < bool > DoTryWriteValueAsync ( string               key ,
-                                                       IEnumerable < byte > bytes )
+    private async Task < bool > DoTryWriteValueAsync ( IGattCharacteristicProvider ? characteristics ,
+                                                       string                           key ,
+                                                       IEnumerable < byte >            bytes )
     {
-        if ( Characteristics == null )
+
+        if ( characteristics == null )
         {
             Logger.Error ( "{Property} is null" ,
                            nameof ( Characteristics ) ) ;
@@ -213,7 +248,7 @@ public abstract class CharacteristicBase
             return false ;
         }
 
-        if ( ! Characteristics.Characteristics.TryGetValue ( key ,
+        if ( ! characteristics.Characteristics.TryGetValue ( key ,
                                                              out var characteristic ) )
         {
             // Keep single-argument overload for unit test expectations

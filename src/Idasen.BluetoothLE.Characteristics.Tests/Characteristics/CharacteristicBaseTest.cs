@@ -220,6 +220,60 @@ public class CharacteristicBaseTest
     }
 
     [ TestMethod ]
+    public async Task Initialize_WhileWriteIsPending_UsesConsistentProviderSnapshots ( )
+    {
+        using var sut = CreateSut ( ) ;
+        ServiceWrapper.Uuid.Returns ( sut.GattServiceUuid ) ;
+        sut.Initialize < TestCharacteristicBase > ( ) ;
+
+        var reconnectedService = Substitute.For < IGattDeviceServiceWrapper > ( ) ;
+        var reconnectedResult  = Substitute.For < IGattCharacteristicsResultWrapper > ( ) ;
+        var reconnectedProvider = Substitute.For < IGattCharacteristicProvider > ( ) ;
+        reconnectedProvider.Characteristics.Returns ( new Dictionary < string , IGattCharacteristicWrapper >
+        {
+            [ TestCharacteristicBase.RawValueKey ] = CharacteristicWrapper2
+        } ) ;
+        reconnectedService.Uuid.Returns ( sut.GattServiceUuid ) ;
+        ProviderFactory.Create ( reconnectedResult ).Returns ( reconnectedProvider ) ;
+        WrappersReadOnly.Clear ( ) ;
+        WrappersReadOnly.Add ( reconnectedService ,
+                               reconnectedResult ) ;
+
+        var resolutionStarted = new TaskCompletionSource ( TaskCreationOptions.RunContinuationsAsynchronously ) ;
+        var allowResolution = new TaskCompletionSource ( TaskCreationOptions.RunContinuationsAsynchronously ) ;
+        Device.GattServices.Returns ( _ =>
+        {
+            resolutionStarted.TrySetResult ( ) ;
+            allowResolution.Task.WaitAsync ( TimeSpan.FromSeconds ( 5 ) ).GetAwaiter ( ).GetResult ( ) ;
+            IReadOnlyDictionary < IGattDeviceServiceWrapper , IGattCharacteristicsResultWrapper > services = WrappersReadOnly ;
+            return services ;
+        } ) ;
+
+        RawValueWriter.TryWriteValueAsync ( Arg.Any < IGattCharacteristicWrapper > ( ) ,
+                                            Arg.Any < IBuffer > ( ) )
+                      .Returns ( Task.FromResult ( true ) ) ;
+
+        var previousProvider = sut.Characteristics ;
+        var initialize = Task.Run ( ( ) => sut.Initialize < TestCharacteristicBase > ( ) ) ;
+        await resolutionStarted.Task.WaitAsync ( TimeSpan.FromSeconds ( 5 ) ) ;
+        sut.Characteristics.Should ( ).BeSameAs ( previousProvider ) ;
+
+        ( await sut.TryWriteRawValue ( RawValue2 ) ).Should ( ).BeTrue ( ) ;
+        await RawValueWriter.Received ( 1 )
+                           .TryWriteValueAsync ( CharacteristicWrapper1 ,
+                                                 Arg.Any < IBuffer > ( ) ) ;
+
+        allowResolution.SetResult ( ) ;
+        await initialize ;
+        sut.Characteristics.Should ( ).BeSameAs ( reconnectedProvider ) ;
+
+        ( await sut.TryWriteRawValue ( RawValue2 ) ).Should ( ).BeTrue ( ) ;
+        await RawValueWriter.Received ( 1 )
+                           .TryWriteValueAsync ( CharacteristicWrapper2 ,
+                                                 Arg.Any < IBuffer > ( ) ) ;
+    }
+
+    [ TestMethod ]
     public async Task Initialize_WhenReconnectFails_ClearsPreviousProviderAndCache ( )
     {
         using var sut = CreateSut ( ) ;
