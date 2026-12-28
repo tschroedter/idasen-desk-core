@@ -1,4 +1,5 @@
 using System.Reactive.Concurrency ;
+using System.Reactive.Disposables ;
 using System.Reactive.Linq ;
 using System.Reactive.Subjects ;
 using FluentAssertions ;
@@ -372,6 +373,61 @@ public class ReferenceOutputTest
                                                                            DateTimeOffset.Now ) ) ;
 
         notifications.Should ( ).BeEmpty ( ) ;
+    }
+
+    [ TestMethod ]
+    public async Task Refresh_WhenOverlapping_DoesNotLeakValueChangeSubscriptions ( )
+    {
+        using var outputChanges = new Subject < RawValueChangedDetails > ( ) ;
+        var scheduler = new TestScheduler ( ) ;
+        using var sut = CreateSut ( scheduler ,
+                                    outputChanges ) ;
+        var readStarted = new TaskCompletionSource ( TaskCreationOptions.RunContinuationsAsynchronously ) ;
+        var firstReadResult = new TaskCompletionSource < (bool , byte [ ]) > ( TaskCreationOptions.RunContinuationsAsynchronously ) ;
+        var readCount = 0 ;
+        var activeSubscriptions = 0 ;
+        var maximumActiveSubscriptions = 0 ;
+
+        RawValueReader.TryReadValueAsync ( CharacteristicWrapper1 )
+                      .Returns ( _ =>
+                      {
+                          readCount++ ;
+
+                          if ( readCount == 1 )
+                          {
+                              readStarted.TrySetResult ( ) ;
+                              return firstReadResult.Task ;
+                          }
+
+                          return Task.FromResult ( ( true , RawValue1 ) ) ;
+                      } ) ;
+        CharacteristicWrapper1.ValueChanged.Returns (
+            Observable.Create < GattCharacteristicValueChangedDetails > ( _ =>
+            {
+                activeSubscriptions++ ;
+                maximumActiveSubscriptions = Math.Max ( maximumActiveSubscriptions ,
+                                                        activeSubscriptions ) ;
+
+                return Disposable.Create ( ( ) => activeSubscriptions-- ) ;
+            } ) ) ;
+        ServiceWrapper.Uuid.Returns ( sut.GattServiceUuid ) ;
+        sut.Initialize < ReferenceOutput > ( ) ;
+
+        var firstRefresh = sut.Refresh ( ) ;
+        await readStarted.Task ;
+        var secondRefresh = sut.Refresh ( ) ;
+
+        readCount.Should ( ).Be ( 1 ) ;
+        firstReadResult.SetResult ( ( true , RawValue1 ) ) ;
+        await Task.WhenAll ( firstRefresh ,
+                             secondRefresh ) ;
+        scheduler.Start ( ) ;
+
+        maximumActiveSubscriptions.Should ( ).Be ( 1 ) ;
+        activeSubscriptions.Should ( ).Be ( 1 ) ;
+        sut.Dispose ( ) ;
+        scheduler.Start ( ) ;
+        activeSubscriptions.Should ( ).Be ( 0 ) ;
     }
 
     [ TestMethod ]

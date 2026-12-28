@@ -30,6 +30,7 @@ public class ReferenceOutput
     internal const string DetectMask  = "DETECT MASK" ;
 
     private readonly ISubject < RawValueChangedDetails > _subjectHeightSpeed ;
+    private readonly SemaphoreSlim                       _refreshGate = new ( 1 , 1 ) ;
 
     private bool _disposed ;
 
@@ -81,46 +82,55 @@ public class ReferenceOutput
 
     public override async Task Refresh ( )
     {
-        if ( _disposed )
-            return ;
+        await _refreshGate.WaitAsync ( ) ;
 
-        _subscriber?.Dispose ( ) ;
-        _subscriber = null ;
-
-        await base.Refresh ( ) ;
-
-        if ( _disposed )
-            return ;
-
-        if ( Characteristics == null )
+        try
         {
-            Logger.Error ( "{Property} is null" ,
-                           nameof ( Characteristics ) ) ;
+            if ( _disposed )
+                return ;
 
-            return ;
+            _subscriber?.Dispose ( ) ;
+            _subscriber = null ;
+
+            await base.Refresh ( ) ;
+
+            if ( _disposed )
+                return ;
+
+            if ( Characteristics == null )
+            {
+                Logger.Error ( "{Property} is null" ,
+                               nameof ( Characteristics ) ) ;
+
+                return ;
+            }
+
+            if ( ! Characteristics.Characteristics.TryGetValue ( HeightSpeed ,
+                                                                 out var heightAndSpeed ) )
+            {
+                Logger.Error ( "Failed to find characteristic for Height and Speed with key {Key}" ,
+                               HeightSpeed ) ;
+
+                return ;
+            }
+
+            _subscriber = heightAndSpeed.ValueChanged
+                                        .SubscribeOn ( Scheduler )
+                                        .Subscribe ( OnValueChanged ) ;
+
+            var rawValue = GetValueOrEmpty ( HeightSpeed ).ToArray ( ) ;
+
+            var details = new RawValueChangedDetails ( HeightSpeed ,
+                                                       rawValue ,
+                                                       DateTimeOffset.Now ,
+                                                       GattServiceUuid ) ;
+
+            _subjectHeightSpeed.OnNext ( details ) ;
         }
-
-        if ( ! Characteristics.Characteristics.TryGetValue ( HeightSpeed ,
-                                                             out var heightAndSpeed ) )
+        finally
         {
-            Logger.Error ( "Failed to find characteristic for Height and Speed with key {Key}" ,
-                           HeightSpeed ) ;
-
-            return ;
+            _ = _refreshGate.Release ( ) ;
         }
-
-        _subscriber = heightAndSpeed.ValueChanged
-                                    .SubscribeOn ( Scheduler )
-                                    .Subscribe ( OnValueChanged ) ;
-
-        var rawValue = GetValueOrEmpty ( HeightSpeed ).ToArray ( ) ;
-
-        var details = new RawValueChangedDetails ( HeightSpeed ,
-                                                   rawValue ,
-                                                   DateTimeOffset.Now ,
-                                                   GattServiceUuid ) ;
-
-        _subjectHeightSpeed.OnNext ( details ) ;
     }
 
     protected override void Dispose ( bool disposing )
