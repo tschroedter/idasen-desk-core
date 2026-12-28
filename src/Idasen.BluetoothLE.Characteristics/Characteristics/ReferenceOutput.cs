@@ -31,6 +31,7 @@ public class ReferenceOutput
 
     private readonly ISubject < RawValueChangedDetails > _subjectHeightSpeed ;
     private readonly SemaphoreSlim                       _refreshGate = new ( 1 , 1 ) ;
+    private readonly object                              _lifecycleGate = new ( ) ;
 
     private bool _disposed ;
 
@@ -86,16 +87,16 @@ public class ReferenceOutput
 
         try
         {
-            if ( _disposed )
-                return ;
+            lock ( _lifecycleGate )
+            {
+                if ( _disposed )
+                    return ;
 
-            _subscriber?.Dispose ( ) ;
-            _subscriber = null ;
+                _subscriber?.Dispose ( ) ;
+                _subscriber = null ;
+            }
 
             await base.Refresh ( ) ;
-
-            if ( _disposed )
-                return ;
 
             if ( Characteristics == null )
             {
@@ -114,9 +115,23 @@ public class ReferenceOutput
                 return ;
             }
 
-            _subscriber = heightAndSpeed.ValueChanged
-                                        .SubscribeOn ( Scheduler )
-                                        .Subscribe ( OnValueChanged ) ;
+            lock ( _lifecycleGate )
+            {
+                if ( _disposed )
+                    return ;
+
+                var subscriber = heightAndSpeed.ValueChanged
+                                                   .SubscribeOn ( Scheduler )
+                                                   .Subscribe ( OnValueChanged ) ;
+
+                if ( _disposed )
+                {
+                    subscriber.Dispose ( ) ;
+                    return ;
+                }
+
+                _subscriber = subscriber ;
+            }
 
             var rawValue = GetValueOrEmpty ( HeightSpeed ).ToArray ( ) ;
 
@@ -135,13 +150,18 @@ public class ReferenceOutput
 
     protected override void Dispose ( bool disposing )
     {
-        if ( _disposed )
-            return ;
+        lock ( _lifecycleGate )
+        {
+            if ( _disposed )
+                return ;
 
-        if ( disposing )
-            _subscriber?.Dispose ( ) ;
+            _disposed = true ;
 
-        _disposed = true ;
+            if ( disposing )
+                _subscriber?.Dispose ( ) ;
+
+            _subscriber = null ;
+        }
 
         base.Dispose ( disposing ) ;
     }

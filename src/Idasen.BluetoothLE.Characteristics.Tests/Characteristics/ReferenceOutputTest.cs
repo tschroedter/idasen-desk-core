@@ -458,6 +458,30 @@ public class ReferenceOutputTest
     }
 
     [ TestMethod ]
+    public async Task Refresh_WhenDisposedDuringSubscription_DisposesNewSubscription ( )
+    {
+        using var outputChanges = new Subject < RawValueChangedDetails > ( ) ;
+        using var sut = CreateSut ( ImmediateScheduler.Instance ,
+                                    outputChanges ) ;
+        var activeSubscriptions = 0 ;
+
+        CharacteristicWrapper1.ValueChanged.Returns (
+            Observable.Create < GattCharacteristicValueChangedDetails > ( _ =>
+            {
+                sut.Dispose ( ) ;
+                activeSubscriptions++ ;
+
+                return Disposable.Create ( ( ) => activeSubscriptions-- ) ;
+            } ) ) ;
+        ServiceWrapper.Uuid.Returns ( sut.GattServiceUuid ) ;
+        sut.Initialize < ReferenceOutput > ( ) ;
+
+        await sut.Refresh ( ) ;
+
+        activeSubscriptions.Should ( ).Be ( 0 ) ;
+    }
+
+    [ TestMethod ]
     public async Task Refresh_WhenDisposedDuringRead_DoesNotSubscribeToValueChanges ( )
     {
         using var valueChanges = new Subject < GattCharacteristicValueChangedDetails > ( ) ;
