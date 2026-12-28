@@ -28,6 +28,8 @@ public sealed class LogAspect ( ILogger                    logger ,
     /// <param name="invocation">The intercepted method invocation.</param>
     public void Intercept ( IInvocation invocation )
     {
+        ArgumentNullException.ThrowIfNull ( invocation ) ;
+
         if ( _logger.IsEnabled ( LogEventLevel.Debug ) )
             _logger.Debug ( "[LogAspect] ({HashCode:D10}) {Invocation}" ,
                             invocation.InvocationTarget?.GetHashCode ( ) ?? 0 ,
