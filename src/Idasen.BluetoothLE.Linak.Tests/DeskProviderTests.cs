@@ -310,24 +310,31 @@ public class DeskProviderTests
     }
 
     [ TestMethod ]
-    public async Task OnDeskDetected_ForInvoked_CallsDeskDetectedEventSet ( )
+    public void OnDeskDetected_ForInvoked_CallsDeskDetectedEventSet ( )
     {
-        var       desk   = Substitute.For < IDesk > ( ) ;
-        using var sut    = CreateSut ( ) ;
-        using var source = new CancellationTokenSource ( ) ;
+        var       desk = Substitute.For < IDesk > ( ) ;
+        using var sut  = CreateSut ( ) ;
+        var       waitCount = 0 ;
 
-        // Safety timeout so the test doesn't hang in case of failure
-        source.CancelAfter ( TimeSpan.FromSeconds ( 5 ) ) ;
+        sut.DoTryGetDesk ( ( handles , timeout ) =>
+                           {
+                               waitCount++ ;
+                               timeout.Should ( )
+                                      .Be ( 1000 ) ;
+                               handles [ 0 ]
+                                   .WaitOne ( 0 )
+                                   .Should ( )
+                                   .BeFalse ( ) ;
 
-        // Ensure scheduling is not skipped due to token pre-cancellation; pass token only to the work, not to Task.Run
-        var waitForDetection = Task.Run ( ( ) => { sut.DoTryGetDesk ( source.Token ) ; } ,
-                                          source.Token ) ;
-        var triggerDetection = Task.Run ( ( ) => { sut.OnDeskDetected ( desk ) ; } ,
-                                          source.Token ) ;
+                               sut.OnDeskDetected ( desk ) ;
 
-        await Task.WhenAll ( waitForDetection ,
-                             triggerDetection ) ;
+                               return WaitHandle.WaitAny ( handles ,
+                                                           0 ) ;
+                           } ,
+                           CancellationToken.None ) ;
 
+        waitCount.Should ( )
+                 .Be ( 1 ) ;
         sut.Desk
            .Should ( )
            .Be ( desk ) ;
