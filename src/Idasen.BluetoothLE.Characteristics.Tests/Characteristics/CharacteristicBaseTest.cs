@@ -82,6 +82,49 @@ public class CharacteristicBaseTest
     }
 
     [ TestMethod ]
+    public void Dispose_WhenCalledConcurrently_IsSafe ( )
+    {
+        using var sut = CreateSut ( ) ;
+
+        Parallel.For ( 0 ,
+                       64 ,
+                       _ => sut.Dispose ( ) ) ;
+
+        Action action = ( ) => sut.Initialize < TestCharacteristicBase > ( ) ;
+
+        action.Should ( )
+              .Throw < ObjectDisposedException > ( ) ;
+    }
+
+    [ TestMethod ]
+    public async Task Refresh_StartedBeforeDispose_CompletesAndRejectsLaterRefresh ( )
+    {
+        using var sut = CreateSut ( ) ;
+        ServiceWrapper.Uuid.Returns ( sut.GattServiceUuid ) ;
+        sut.Initialize < TestCharacteristicBase > ( ) ;
+
+        var readStarted = new TaskCompletionSource ( TaskCreationOptions.RunContinuationsAsynchronously ) ;
+        var readResult = new TaskCompletionSource < (bool , byte [ ]) > ( TaskCreationOptions.RunContinuationsAsynchronously ) ;
+        RawValueReader.TryReadValueAsync ( CharacteristicWrapper1 )
+                      .Returns ( _ =>
+                      {
+                          readStarted.TrySetResult ( ) ;
+                          return readResult.Task ;
+                      } ) ;
+
+        var refresh = sut.Refresh ( ) ;
+        await readStarted.Task ;
+        sut.Dispose ( ) ;
+        readResult.SetResult ( ( true , RawValue2 ) ) ;
+
+        await refresh ;
+        var laterRefresh = async ( ) => await sut.Refresh ( ) ;
+
+        await laterRefresh.Should ( )
+                          .ThrowAsync < ObjectDisposedException > ( ) ;
+    }
+
+    [ TestMethod ]
     public void Initialize_ForUnknownGattServiceUuid_Throws ( )
     {
         using var sut = CreateSut ( ) ;

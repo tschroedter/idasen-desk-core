@@ -31,7 +31,10 @@ public abstract class CharacteristicBase
     private readonly GattServiceProviderResolver           _serviceProviderResolver ;
     private readonly RawValueCacheRefresher                _rawValueCacheRefresher ;
 
-    private bool _disposed ;
+    // The high bit closes admission; the lower bits count operations admitted before disposal.
+    private const long DisposedState = long.MinValue ;
+
+    private long _operationState ;
 
     internal IGattCharacteristicProvider ? Characteristics ;
 
@@ -97,17 +100,24 @@ public abstract class CharacteristicBase
     public virtual T Initialize < T > ( )
         where T : class
     {
-        ThrowIfDisposed ( ) ;
+        EnterOperation ( ) ;
 
-        Guard.ArgumentNotNull ( GattServiceUuid ,
-                                nameof ( GattServiceUuid ) ) ;
+        try
+        {
+            Guard.ArgumentNotNull ( GattServiceUuid ,
+                                    nameof ( GattServiceUuid ) ) ;
 
-        Characteristics = _serviceProviderResolver.Resolve ( Device ,
-                                                               GattServiceUuid ) ;
+            Characteristics = _serviceProviderResolver.Resolve ( Device ,
+                                                                   GattServiceUuid ) ;
 
-        WithMapping < T > ( ) ;
+            WithMapping < T > ( ) ;
 
-        return this as T ?? throw new InvalidCastException ( $"Can't cast {GetType ( )} to {typeof ( T )}" ) ;
+            return this as T ?? throw new InvalidCastException ( $"Can't cast {GetType ( )} to {typeof ( T )}" ) ;
+        }
+        finally
+        {
+            ExitOperation ( ) ;
+        }
     }
 
     /// <summary>
@@ -116,23 +126,31 @@ public abstract class CharacteristicBase
     /// <exception cref="ObjectDisposedException">Thrown if this instance has been disposed.</exception>
     public virtual async Task Refresh ( )
     {
-        ThrowIfDisposed ( ) ;
+        EnterOperation ( ) ;
 
-        if ( Characteristics == null )
+        try
         {
-            Logger.Error ( "{Property} is null" ,
-                           nameof ( Characteristics ) ) ;
+            if ( Characteristics == null )
+            {
+                Logger.Error ( "{Property} is null" ,
+                               nameof ( Characteristics ) ) ;
 
-            return ;
+                return ;
+            }
+
+            await _rawValueCacheRefresher.RefreshAsync ( Characteristics ,
+                                                          DescriptionToUuid.GetReadOnlyDictionary ( ) ) ;
         }
-
-        await _rawValueCacheRefresher.RefreshAsync ( Characteristics ,
-                                                      DescriptionToUuid.GetReadOnlyDictionary ( ) ) ;
+        finally
+        {
+            ExitOperation ( ) ;
+        }
     }
 
     /// <summary>
     ///     Disposes this instance. Multiple calls are safe.
     /// </summary>
+    /// <remarks>Operations admitted before disposal may complete; subsequent operations are rejected.</remarks>
     public void Dispose ( )
     {
         Dispose ( true ) ;
@@ -146,25 +164,32 @@ public abstract class CharacteristicBase
     protected async Task < bool > TryWriteValueAsync ( string               key ,
                                                        IEnumerable < byte > bytes )
     {
-        ThrowIfDisposed ( ) ;
+        EnterOperation ( ) ;
 
         try
         {
-            return await DoTryWriteValueAsync ( key ,
-                                                bytes ) ;
+            try
+            {
+                return await DoTryWriteValueAsync ( key ,
+                                                    bytes ) ;
+            }
+            catch ( Exception e )
+            {
+                const string message = "Failed to write value async!" ;
+
+                if ( e.IsBluetoothDisabledException ( ) )
+                    e.LogBluetoothStatusException ( Logger ,
+                                                    message ) ;
+                else
+                    Logger.Error ( e ,
+                                   message ) ;
+
+                return false ;
+            }
         }
-        catch ( Exception e )
+        finally
         {
-            const string message = "Failed to write value async!" ;
-
-            if ( e.IsBluetoothDisabledException ( ) )
-                e.LogBluetoothStatusException ( Logger ,
-                                                message ) ;
-            else
-                Logger.Error ( e ,
-                               message ) ;
-
-            return false ;
+            ExitOperation ( ) ;
         }
     }
 
@@ -211,15 +236,27 @@ public abstract class CharacteristicBase
 
     protected virtual void Dispose ( bool disposing )
     {
-        if ( _disposed )
-            return ;
-
-        _disposed = true ;
+        _ = Interlocked.Or ( ref _operationState ,
+                             DisposedState ) ;
     }
 
-    private void ThrowIfDisposed ( )
+    private void EnterOperation ( )
     {
-        ObjectDisposedException.ThrowIf ( _disposed ,
-                                          this ) ;
+        while ( true )
+        {
+            var state = Volatile.Read ( ref _operationState ) ;
+            ObjectDisposedException.ThrowIf ( ( state & DisposedState ) != 0 ,
+                                              this ) ;
+
+            if ( Interlocked.CompareExchange ( ref _operationState ,
+                                               state + 1 ,
+                                               state ) == state )
+                return ;
+        }
+    }
+
+    private void ExitOperation ( )
+    {
+        _ = Interlocked.Decrement ( ref _operationState ) ;
     }
 }
