@@ -29,6 +29,7 @@ public class DeskConnector
     private readonly IDisposable ?                     _refreshedSubscription ;
     private readonly IScheduler                        _scheduler ;
     private readonly IDeskConnectorSubjects            _subjects ;
+    private readonly object                            _lifecycleGate = new ( ) ;
     private          IDeskLocker ?                     _deskLocker ;
 
     private IDeskMover ?          _deskMover ;
@@ -98,20 +99,24 @@ public class DeskConnector
     /// <inheritdoc />
     public void Dispose ( )
     {
-        if ( Interlocked.Exchange ( ref _disposed ,
-                                    1 ) != 0 )
-            return ;
+        lock ( _lifecycleGate )
+        {
+            if ( Interlocked.Exchange ( ref _disposed ,
+                                        1 ) != 0 )
+                return ;
 
-        _refreshedSubscription?.Dispose ( ) ;
-        DisposeMovementComponents ( ) ;
-        DisposeHeightAndSpeedSubscriptions ( ) ;
-        _heightAndSpeed?.Dispose ( ) ;
-        _subscriber?.Dispose ( ) ;
-        _subscriber = null ;
-        _device.Dispose ( ) ;
+            _refreshedSubscription?.Dispose ( ) ;
+            DisposeMovementComponents ( ) ;
+            DisposeHeightAndSpeedSubscriptions ( ) ;
+            _heightAndSpeed?.Dispose ( ) ;
+            _subscriber?.Dispose ( ) ;
+            _subscriber = null ;
+            _device.Dispose ( ) ;
 
-        _finishedSubject.OnCompleted ( ) ;
-        _deviceNameChanged.OnCompleted ( ) ;
+            _finishedSubject.OnCompleted ( ) ;
+            _deviceNameChanged.OnCompleted ( ) ;
+        }
+
         GC.SuppressFinalize ( this ) ;
     }
 
@@ -239,56 +244,75 @@ public class DeskConnector
 
     private async Task OnGattServicesRefreshed ( GattCommunicationStatus status )
     {
-        if ( Volatile.Read ( ref _disposed ) != 0 )
-            return ;
-
         try
         {
             if ( status != GattCommunicationStatus.Success )
-                _subjects.RefreshedChanged
-                         .OnNext ( false ) ;
+            {
+                lock ( _lifecycleGate )
+                {
+                    if ( Volatile.Read ( ref _disposed ) == 0 )
+                        _subjects.RefreshedChanged
+                                 .OnNext ( false ) ;
+                }
+            }
             else
                 await DoRefresh ( status ).ConfigureAwait ( false ) ;
         }
         catch ( Exception e )
         {
-            if ( Volatile.Read ( ref _disposed ) != 0 )
-                return ;
+            lock ( _lifecycleGate )
+            {
+                if ( Volatile.Read ( ref _disposed ) != 0 )
+                    return ;
 
-            const string message = "Failed to refresh Gatt services" ;
+                const string message = "Failed to refresh Gatt services" ;
 
-            if ( _logger.IsEnabled ( LogEventLevel.Debug ) )
-                _logger.Debug ( e ,
-                                message ) ;
-            else
-                _logger.Warning ( message ) ;
+                if ( _logger.IsEnabled ( LogEventLevel.Debug ) )
+                    _logger.Debug ( e ,
+                                    message ) ;
+                else
+                    _logger.Warning ( message ) ;
 
-            _errorManager.PublishForMessage ( message ) ;
+                _errorManager.PublishForMessage ( message ) ;
 
-            _subjects.RefreshedChanged
-                     .OnNext ( false ) ;
+                _subjects.RefreshedChanged
+                         .OnNext ( false ) ;
+            }
         }
     }
 
     private async Task DoRefresh ( GattCommunicationStatus status )
     {
-        _logger.Information ( "[{Id}] ConnectionStatus={ConnectionStatus} GattCommunicationStatus={Status} DeviceGattStatus={DeviceGattStatus}" ,
-                              _device.Id ,
-                              _device.ConnectionStatus ,
-                              status ,
-                              _device.GattCommunicationStatus ) ;
+        Task refreshTask ;
 
-        InitializeDeskCharacteristics ( ) ;
-        await _deskCharacteristics.Refresh ( ).ConfigureAwait ( false ) ;
+        lock ( _lifecycleGate )
+        {
+            if ( Volatile.Read ( ref _disposed ) != 0 )
+                return ;
 
-        if ( Volatile.Read ( ref _disposed ) != 0 )
-            return ;
+            _logger.Information ( "[{Id}] ConnectionStatus={ConnectionStatus} GattCommunicationStatus={Status} DeviceGattStatus={DeviceGattStatus}" ,
+                                  _device.Id ,
+                                  _device.ConnectionStatus ,
+                                  status ,
+                                  _device.GattCommunicationStatus ) ;
 
-        var heightAndSpeed = InitializeHeightAndSpeed ( ) ;
-        InitializeMovementComponents ( heightAndSpeed ) ;
+            InitializeDeskCharacteristics ( ) ;
+            refreshTask = _deskCharacteristics.Refresh ( ) ;
+        }
 
-        _subjects.RefreshedChanged
-                 .OnNext ( true ) ;
+        await refreshTask.ConfigureAwait ( false ) ;
+
+        lock ( _lifecycleGate )
+        {
+            if ( Volatile.Read ( ref _disposed ) != 0 )
+                return ;
+
+            var heightAndSpeed = InitializeHeightAndSpeed ( ) ;
+            InitializeMovementComponents ( heightAndSpeed ) ;
+
+            _subjects.RefreshedChanged
+                     .OnNext ( true ) ;
+        }
     }
 
     private void InitializeDeskCharacteristics ( )

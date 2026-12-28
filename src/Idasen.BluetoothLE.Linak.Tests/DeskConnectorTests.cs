@@ -328,6 +328,37 @@ public sealed class DeskConnectorTests : IDisposable
     }
 
     [ TestMethod ]
+    public async Task Dispose_DuringRefresh_DoesNotRecreateComponentsAfterRefreshCompletes ( )
+    {
+        using var sut = CreateSut ( ) ;
+        var       refreshCompletion = new TaskCompletionSource ( TaskCreationOptions.RunContinuationsAsynchronously ) ;
+        var       refreshStarted = new TaskCompletionSource ( TaskCreationOptions.RunContinuationsAsynchronously ) ;
+        var       refreshedValues = new List < bool > ( ) ;
+        _deskCharacteristics.Refresh ( ).Returns ( _ =>
+        {
+            refreshStarted.TrySetResult ( ) ;
+            return refreshCompletion.Task ;
+        } ) ;
+        using var refreshedSubscription = sut.RefreshedChanged.Subscribe ( refreshedValues.Add ) ;
+
+        var refresh = InvokeOnGattServicesRefreshedAsync ( sut ,
+                                                          GattCommunicationStatus.Success ) ;
+        await refreshStarted.Task.WaitAsync ( TimeSpan.FromSeconds ( 5 ) ) ;
+
+        sut.Dispose ( ) ;
+        refreshCompletion.SetResult ( ) ;
+        await refresh ;
+
+        _heightAndSpeedFactory.DidNotReceive ( ).Create ( _referenceOutput ) ;
+        _moverFactory.DidNotReceive ( ).Create ( Arg.Any < IDeskCommandExecutor > ( ) ,
+                                                  Arg.Any < IDeskHeightAndSpeed > ( ) ) ;
+        _deskLockerFactory.DidNotReceive ( ).Create ( Arg.Any < IDeskMover > ( ) ,
+                                                       Arg.Any < IDeskCommandExecutor > ( ) ,
+                                                       Arg.Any < IDeskHeightAndSpeed > ( ) ) ;
+        refreshedValues.Should ( ).BeEmpty ( ) ;
+    }
+
+    [ TestMethod ]
     public async Task HeightChanged_Forwarded ( )
     {
         using var sut = CreateSut ( ) ;
