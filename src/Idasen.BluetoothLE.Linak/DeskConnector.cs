@@ -283,39 +283,56 @@ public class DeskConnector
                               status ,
                               _device.GattCommunicationStatus ) ;
 
+        InitializeDeskCharacteristics ( ) ;
+        await _deskCharacteristics.Refresh ( ).ConfigureAwait ( false ) ;
+        var heightAndSpeed = InitializeHeightAndSpeed ( ) ;
+        InitializeMovementComponents ( heightAndSpeed ) ;
+
+        _subjects.RefreshedChanged
+                 .OnNext ( true ) ;
+    }
+
+    private void InitializeDeskCharacteristics ( )
+    {
         _deskCharacteristics.Initialize ( _device ) ;
 
         _subscriber?.Dispose ( ) ;
-
         _subscriber = _deskCharacteristics.GenericAccess
                                           .DeviceNameChanged
                                           .SubscribeOn ( _scheduler )
                                           .Subscribe ( OnDeviceNameChanged ,
                                                        ex => _logger.Error ( ex ,
                                                                              "Error handling DeviceNameChanged" ) ) ;
+    }
 
-        await _deskCharacteristics.Refresh ( ).ConfigureAwait ( false ) ;
-
+    private IDeskHeightAndSpeed InitializeHeightAndSpeed ( )
+    {
         _heightAndSpeed?.Dispose ( ) ;
-        _heightAndSpeed = _heightAndSpeedFactory.Create ( _deskCharacteristics.ReferenceOutput ) ;
-        _heightAndSpeed.Initialize ( ) ;
+        var heightAndSpeed = _heightAndSpeedFactory.Create ( _deskCharacteristics.ReferenceOutput ) ;
+        heightAndSpeed.Initialize ( ) ;
+        _heightAndSpeed = heightAndSpeed ;
 
-        _disposableHeight = _heightAndSpeed.HeightChanged
+        _disposableHeight = heightAndSpeed.HeightChanged
                                            .SubscribeOn ( _scheduler )
                                            .Subscribe ( height => _subjects.HeightChanged
                                                                            .OnNext ( height ) ) ;
-        _disposableSpeed = _heightAndSpeed.SpeedChanged
+        _disposableSpeed = heightAndSpeed.SpeedChanged
                                           .SubscribeOn ( _scheduler )
                                           .Subscribe ( speed => _subjects.SpeedChanged
                                                                          .OnNext ( speed ) ) ;
-        _disposableHeightAndSpeed = _heightAndSpeed.HeightAndSpeedChanged
+        _disposableHeightAndSpeed = heightAndSpeed.HeightAndSpeedChanged
                                                    .SubscribeOn ( _scheduler )
                                                    .Subscribe ( details => _subjects.HeightAndSpeedChanged
                                                                                     .OnNext ( details ) ) ;
 
+        return heightAndSpeed ;
+    }
+
+    private void InitializeMovementComponents ( IDeskHeightAndSpeed heightAndSpeed )
+    {
         var executor = _commandExecutorFactory.Create ( _deskCharacteristics.Control ) ;
         _deskMover = _moverFactory.Create ( executor ,
-                                            _heightAndSpeed ) ??
+                                            heightAndSpeed ) ??
                      throw new ArgumentException ( "Failed to create desk mover instance" ) ;
 
         _deskMover.Initialize ( ) ;
@@ -327,12 +344,9 @@ public class DeskConnector
 
         _deskLocker = _deskLockerFactory.Create ( _deskMover ,
                                                   executor ,
-                                                  _heightAndSpeed ) ;
+                                                  heightAndSpeed ) ;
 
         _deskLocker.Initialize ( ) ;
-
-        _subjects.RefreshedChanged
-                 .OnNext ( true ) ;
     }
 
     private void OnDeviceNameChanged ( IEnumerable < byte > value )
