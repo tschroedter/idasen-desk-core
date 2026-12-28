@@ -362,33 +362,27 @@ public class DeskProviderTests
     }
 
     [ TestMethod ]
-    public async Task DoTryGetDesk_WithExponentialBackoff_ExitsImmediatelyOnDeskDetection ( )
+    public void DoTryGetDesk_WithExponentialBackoff_ExitsImmediatelyOnDeskDetection ( )
     {
-        var       desk   = Substitute.For < IDesk > ( ) ;
-        using var sut    = CreateSut ( ) ;
-        using var source = new CancellationTokenSource ( ) ;
+        var       desk = Substitute.For < IDesk > ( ) ;
+        using var sut  = CreateSut ( ) ;
+        var       waitCount = 0 ;
 
-        // Safety timeout
-        source.CancelAfter ( TimeSpan.FromSeconds ( 5 ) ) ;
+        sut.DoTryGetDesk ( ( handles , timeout ) =>
+                           {
+                               waitCount++ ;
+                               timeout.Should ( )
+                                      .Be ( 1000 ) ;
 
-        var startTime = DateTime.UtcNow ;
+                               sut.OnDeskDetected ( desk ) ;
 
-        // Start waiting for desk in background
-        var waitTask = Task.Run ( ( ) => { sut.DoTryGetDesk ( source.Token ) ; } ,
-                                  source.Token ) ;
+                               return WaitHandle.WaitAny ( handles ,
+                                                           0 ) ;
+                           } ,
+                           CancellationToken.None ) ;
 
-        // Simulate desk detection after a short delay (before first timeout)
-        await Task.Delay ( TimeSpan.FromMilliseconds ( 500 ) ,
-                           source.Token ) ;
-        sut.OnDeskDetected ( desk ) ;
-
-        await waitTask ;
-        var elapsed = DateTime.UtcNow - startTime ;
-
-        // Should complete quickly (around 500ms), not wait for full 1s initial timeout
-        elapsed.Should ( )
-               .BeLessThan ( TimeSpan.FromMilliseconds ( 1500 ) ) ;
-
+        waitCount.Should ( )
+                 .Be ( 1 ) ;
         sut.Desk
            .Should ( )
            .Be ( desk ) ;
