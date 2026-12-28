@@ -19,6 +19,26 @@ public class MaskExtensionsTests
     }
 
     [ TestMethod ]
+    public void MaskMacAddress_ForNull_ReturnsNull ( )
+    {
+        string ? input = null ;
+
+        var result = input.MaskMacAddress ( ) ;
+
+        result.Should ( ).BeNull ( ) ;
+    }
+
+    [ TestMethod ]
+    public void MaskMacAddress_ForWhitespace_ReturnsOriginal ( )
+    {
+        const string input = "   " ;
+
+        var result = input.MaskMacAddress ( ) ;
+
+        result.Should ( ).Be ( input ) ;
+    }
+
+    [ TestMethod ]
     public void MaskMacAddress_ForValidMacAddress_MasksCorrectly ( )
     {
         // Arrange
@@ -29,6 +49,26 @@ public class MaskExtensionsTests
 
         // Assert
         result.Should ( ).Be ( "***-EE:FF" ) ;
+    }
+
+    [ TestMethod ]
+    public void IsSensitiveData_ForNull_ReturnsFalse ( )
+    {
+        string ? input = null ;
+
+        input.IsSensitiveData ( ).Should ( ).BeFalse ( ) ;
+    }
+
+    [ TestMethod ]
+    public void IsSensitiveData_ForSensitiveKeyword_IgnoresCase ( )
+    {
+        "User-PASSWORD".IsSensitiveData ( ).Should ( ).BeTrue ( ) ;
+    }
+
+    [ TestMethod ]
+    public void IsSensitiveData_ForExcludedValue_ReturnsFalse ( )
+    {
+        "exclude:password".IsSensitiveData ( ).Should ( ).BeFalse ( ) ;
     }
 
     [ TestMethod ]
