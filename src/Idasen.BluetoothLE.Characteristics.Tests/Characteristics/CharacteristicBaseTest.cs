@@ -130,6 +130,10 @@ public class CharacteristicBaseTest
         sut.RawValue
            .Should ( )
            .BeEquivalentTo ( RawValue1 ) ;
+        CharacteristicProvider.Received ( 1 )
+                             .Refresh ( Arg.Is < IReadOnlyDictionary < string , Guid > > (
+                                 mapping => mapping.ContainsKey ( TestCharacteristicBase.RawValueKey ) &&
+                                            mapping [ TestCharacteristicBase.RawValueKey ] == GattCharacteristicUuid ) ) ;
     }
 
     [ TestMethod ]

@@ -29,6 +29,7 @@ public abstract class CharacteristicBase
 
     private readonly ICharacteristicBaseToStringConverter _toStringConverter ;
     private readonly GattServiceProviderResolver           _serviceProviderResolver ;
+    private readonly RawValueCacheRefresher                _rawValueCacheRefresher ;
 
     internal readonly Dictionary < string , IEnumerable < byte > >
         RawValues = new( ) ;
@@ -67,8 +68,11 @@ public abstract class CharacteristicBase
         _serviceProviderResolver = new GattServiceProviderResolver ( logger ,
                                                                       providerFactory ) ;
         RawValueReader          = valueHandler.RawValueReader ;
-        RawValueWriter     = valueHandler.RawValueWriter ;
-        _toStringConverter = toStringConverter ;
+        RawValueWriter          = valueHandler.RawValueWriter ;
+        _toStringConverter      = toStringConverter ;
+        _rawValueCacheRefresher = new RawValueCacheRefresher ( logger ,
+                                                               RawValueReader ,
+                                                               RawValues ) ;
         DescriptionToUuid  = descriptionToUuid ;
     }
 
@@ -119,37 +123,8 @@ public abstract class CharacteristicBase
             return ;
         }
 
-        Characteristics.Refresh ( DescriptionToUuid.GetReadOnlyDictionary ( ) ) ;
-
-        var keys = Characteristics.Characteristics.Keys.ToArray ( ) ;
-
-        foreach ( var staleKey in RawValues.Keys.Except ( keys ).ToArray ( ) )
-            _ = RawValues.Remove ( staleKey ) ;
-
-        foreach ( var key in keys )
-        {
-            if ( ! Characteristics.Characteristics.TryGetValue ( key ,
-                                                                 out var characteristic ) )
-            {
-                Logger.Warning ( "Failed to get value for key {Key}" ,
-                                 key ) ;
-
-                continue ;
-            }
-
-            Logger.Debug ( "Reading raw value for {Key} and characteristic {Uuid}" ,
-                           key ,
-                           characteristic.Uuid ) ;
-
-            RawValues [ key ] = RawArrayEmpty ;
-
-            (bool success , byte [ ] value) result =
-                await RawValueReader.TryReadValueAsync ( characteristic ) ;
-
-            RawValues [ key ] = result.success
-                                    ? result.value
-                                    : RawArrayEmpty ;
-        }
+        await _rawValueCacheRefresher.RefreshAsync ( Characteristics ,
+                                                      DescriptionToUuid.GetReadOnlyDictionary ( ) ) ;
     }
 
     /// <summary>
