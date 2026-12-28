@@ -142,6 +142,30 @@ public class CharacteristicBaseTest
     }
 
     [ TestMethod ]
+    public async Task Refresh_ForReadException_ClearsStaleValueAndPropagatesException ( )
+    {
+        using var sut = CreateSut ( ) ;
+        var exception = new InvalidOperationException ( "Read failed" ) ;
+
+        ServiceWrapper.Uuid
+                      .Returns ( sut.GattServiceUuid ) ;
+
+        RawValueReader.TryReadValueAsync ( CharacteristicWrapper1 )
+                      .Returns ( Task.FromResult ( ( true , RawValue1 ) ) ,
+                                Task.FromException < (bool , byte [ ]) > ( exception ) ) ;
+
+        await sut.Initialize < TestCharacteristicBase > ( )
+                 .Refresh ( ) ;
+        sut.RawValue.Should ( ).BeEquivalentTo ( RawValue1 ) ;
+
+        var thrownException = await Assert.ThrowsExactlyAsync < InvalidOperationException > (
+            async ( ) => await sut.Refresh ( ) ) ;
+
+        thrownException.Should ( ).BeSameAs ( exception ) ;
+        sut.RawValue.Should ( ).BeEmpty ( ) ;
+    }
+
+    [ TestMethod ]
     public async Task Refresh_ForCharacteristicNoLongerAvailable_RemovesStaleRawValue ( )
     {
         using var sut = CreateSut ( ) ;

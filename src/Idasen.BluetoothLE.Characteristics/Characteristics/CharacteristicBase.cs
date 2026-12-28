@@ -162,6 +162,8 @@ public abstract class CharacteristicBase
                            key ,
                            characteristic.Uuid ) ;
 
+            RawValues [ key ] = RawArrayEmpty ;
+
             (bool success , byte [ ] value) result =
                 await RawValueReader.TryReadValueAsync ( characteristic ) ;
 
