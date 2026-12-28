@@ -27,11 +27,14 @@ internal sealed class RawValueCacheRefresher
 
     internal void Reset ( )
     {
-        lock ( _cacheGate )
+        lock ( _refreshQueueGate )
         {
-            _generation++ ;
-            Volatile.Write ( ref _rawValues ,
-                             ImmutableDictionary < string , IEnumerable < byte > >.Empty ) ;
+            lock ( _cacheGate )
+            {
+                _generation++ ;
+                Volatile.Write ( ref _rawValues ,
+                                 ImmutableDictionary < string , IEnumerable < byte > >.Empty ) ;
+            }
         }
     }
 
@@ -39,10 +42,14 @@ internal sealed class RawValueCacheRefresher
                                        IReadOnlyDictionary < string , Guid > mapping )
     {
         Task previousRefresh ;
+        long generation ;
         var refreshCompletion = new TaskCompletionSource ( TaskCreationOptions.RunContinuationsAsynchronously ) ;
 
         lock ( _refreshQueueGate )
         {
+            lock ( _cacheGate )
+                generation = _generation ;
+
             previousRefresh = _refreshTail ;
             _refreshTail = refreshCompletion.Task ;
         }
@@ -52,7 +59,8 @@ internal sealed class RawValueCacheRefresher
         try
         {
             await RefreshCoreAsync ( characteristics ,
-                                     mapping ) ;
+                                     mapping ,
+                                     generation ) ;
         }
         finally
         {
@@ -61,13 +69,9 @@ internal sealed class RawValueCacheRefresher
     }
 
     private async Task RefreshCoreAsync ( IGattCharacteristicProvider characteristics ,
-                                          IReadOnlyDictionary < string , Guid > mapping )
+                                          IReadOnlyDictionary < string , Guid > mapping ,
+                                          long generation )
     {
-        long generation ;
-
-        lock ( _cacheGate )
-            generation = _generation ;
-
         characteristics.Refresh ( mapping ) ;
 
         var keys = characteristics.Characteristics.Keys.ToArray ( ) ;

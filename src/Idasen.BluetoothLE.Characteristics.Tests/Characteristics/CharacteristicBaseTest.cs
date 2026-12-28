@@ -179,15 +179,24 @@ public class CharacteristicBaseTest
 
         var readStarted = new TaskCompletionSource ( TaskCreationOptions.RunContinuationsAsynchronously ) ;
         var readResult = new TaskCompletionSource < (bool , byte [ ]) > ( TaskCreationOptions.RunContinuationsAsynchronously ) ;
+        var readCount = 0 ;
         RawValueReader.TryReadValueAsync ( CharacteristicWrapper1 )
                       .Returns ( _ =>
                       {
-                          readStarted.TrySetResult ( ) ;
-                          return readResult.Task ;
+                          readCount++ ;
+
+                          if ( readCount == 1 )
+                          {
+                              readStarted.TrySetResult ( ) ;
+                              return readResult.Task ;
+                          }
+
+                          return Task.FromResult ( ( true , RawValue2 ) ) ;
                       } ) ;
 
-        var oldRefresh = sut.Refresh ( ) ;
+        var inFlightOldRefresh = sut.Refresh ( ) ;
         await readStarted.Task ;
+        var queuedOldRefresh = sut.Refresh ( ) ;
 
         var reconnectedService = Substitute.For < IGattDeviceServiceWrapper > ( ) ;
         var reconnectedResult  = Substitute.For < IGattCharacteristicsResultWrapper > ( ) ;
@@ -203,8 +212,9 @@ public class CharacteristicBaseTest
 
         sut.RawValue.Should ( ).BeEmpty ( ) ;
         sut.Characteristics.Should ( ).BeSameAs ( reconnectedProvider ) ;
-        readResult.SetResult ( ( true , RawValue2 ) ) ;
-        await oldRefresh ;
+        readResult.SetResult ( ( true , RawValue1 ) ) ;
+        await Task.WhenAll ( inFlightOldRefresh ,
+                             queuedOldRefresh ) ;
         sut.RawValue.Should ( ).BeEmpty ( ) ;
     }
 
