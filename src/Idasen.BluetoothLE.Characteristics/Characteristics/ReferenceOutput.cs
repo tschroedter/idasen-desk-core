@@ -32,8 +32,10 @@ public class ReferenceOutput
     private readonly ISubject < RawValueChangedDetails > _subjectHeightSpeed ;
     private readonly SemaphoreSlim                       _refreshGate = new ( 1 , 1 ) ;
     private readonly object                              _lifecycleGate = new ( ) ;
+    private readonly Dictionary < int , int >            _activePublicationsByThread = new ( ) ;
 
     private bool _disposed ;
+    private int  _activePublications ;
 
     private IDisposable ? _subscriber ;
 
@@ -87,14 +89,18 @@ public class ReferenceOutput
 
         try
         {
+            IDisposable ? previousSubscriber ;
+
             lock ( _lifecycleGate )
             {
                 if ( _disposed )
                     return ;
 
-                _subscriber?.Dispose ( ) ;
+                previousSubscriber = _subscriber ;
                 _subscriber = null ;
             }
+
+            previousSubscriber?.Dispose ( ) ;
 
             await base.Refresh ( ) ;
 
@@ -115,22 +121,23 @@ public class ReferenceOutput
                 return ;
             }
 
+            var subscriber = heightAndSpeed.ValueChanged
+                                               .SubscribeOn ( Scheduler )
+                                               .Subscribe ( OnValueChanged ) ;
+            var disposeSubscriber = false ;
+
             lock ( _lifecycleGate )
             {
                 if ( _disposed )
-                    return ;
+                    disposeSubscriber = true ;
+                else
+                    _subscriber = subscriber ;
+            }
 
-                var subscriber = heightAndSpeed.ValueChanged
-                                                   .SubscribeOn ( Scheduler )
-                                                   .Subscribe ( OnValueChanged ) ;
-
-                if ( _disposed )
-                {
-                    subscriber.Dispose ( ) ;
-                    return ;
-                }
-
-                _subscriber = subscriber ;
+            if ( disposeSubscriber )
+            {
+                subscriber.Dispose ( ) ;
+                return ;
             }
 
             var rawValue = GetValueOrEmpty ( HeightSpeed ).ToArray ( ) ;
@@ -150,18 +157,26 @@ public class ReferenceOutput
 
     protected override void Dispose ( bool disposing )
     {
+        IDisposable ? subscriber ;
+        var currentThreadId = Environment.CurrentManagedThreadId ;
+
         lock ( _lifecycleGate )
         {
             if ( _disposed )
                 return ;
 
             _disposed = true ;
-
-            if ( disposing )
-                _subscriber?.Dispose ( ) ;
-
+            subscriber = _subscriber ;
             _subscriber = null ;
+
+            var currentThreadPublications = _activePublicationsByThread.GetValueOrDefault ( currentThreadId ) ;
+
+            while ( _activePublications > currentThreadPublications )
+                _ = Monitor.Wait ( _lifecycleGate ) ;
         }
+
+        if ( disposing )
+            subscriber?.Dispose ( ) ;
 
         base.Dispose ( disposing ) ;
     }
@@ -198,12 +213,36 @@ public class ReferenceOutput
 
     private void Publish ( RawValueChangedDetails details )
     {
+        var currentThreadId = Environment.CurrentManagedThreadId ;
+
         lock ( _lifecycleGate )
         {
             if ( _disposed )
                 return ;
 
+            _activePublications++ ;
+            _activePublicationsByThread [ currentThreadId ] =
+                _activePublicationsByThread.GetValueOrDefault ( currentThreadId ) + 1 ;
+        }
+
+        try
+        {
             _subjectHeightSpeed.OnNext ( details ) ;
+        }
+        finally
+        {
+            lock ( _lifecycleGate )
+            {
+                _activePublications-- ;
+                var threadPublications = _activePublicationsByThread [ currentThreadId ] - 1 ;
+
+                if ( threadPublications == 0 )
+                    _ = _activePublicationsByThread.Remove ( currentThreadId ) ;
+                else
+                    _activePublicationsByThread [ currentThreadId ] = threadPublications ;
+
+                Monitor.PulseAll ( _lifecycleGate ) ;
+            }
         }
     }
 }

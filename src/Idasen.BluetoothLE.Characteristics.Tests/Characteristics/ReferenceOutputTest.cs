@@ -458,6 +458,32 @@ public class ReferenceOutputTest
     }
 
     [ TestMethod ]
+    public async Task Refresh_WhenObserverDisposesInstance_CompletesWithoutReentrantLocking ( )
+    {
+        using var valueChanges = new Subject < GattCharacteristicValueChangedDetails > ( ) ;
+        using var outputChanges = new Subject < RawValueChangedDetails > ( ) ;
+        using var sut = CreateSut ( ImmediateScheduler.Instance ,
+                                    outputChanges ) ;
+        CharacteristicWrapper1.ValueChanged.Returns ( valueChanges ) ;
+        ServiceWrapper.Uuid.Returns ( sut.GattServiceUuid ) ;
+        sut.Initialize < ReferenceOutput > ( ) ;
+        var notificationCount = 0 ;
+
+        using var outputSubscription = sut.HeightSpeedChanged.Subscribe ( _ =>
+        {
+            notificationCount++ ;
+            sut.Dispose ( ) ;
+        } ) ;
+
+        await sut.Refresh ( ) ;
+
+        valueChanges.OnNext ( new GattCharacteristicValueChangedDetails ( Guid.NewGuid ( ) ,
+                                                                           [ 1 , 2 , 3 , 4 ] ,
+                                                                           DateTimeOffset.Now ) ) ;
+        notificationCount.Should ( ).Be ( 1 ) ;
+    }
+
+    [ TestMethod ]
     public async Task Dispose_WaitsForInFlightNotificationAndSuppressesLaterNotifications ( )
     {
         using var valueChanges = new Subject < GattCharacteristicValueChangedDetails > ( ) ;
