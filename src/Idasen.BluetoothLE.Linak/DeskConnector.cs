@@ -98,8 +98,20 @@ public class DeskConnector
     /// <inheritdoc />
     public void Dispose ( )
     {
-        Dispose ( true ) ;
+        if ( Interlocked.Exchange ( ref _disposed ,
+                                    1 ) != 0 )
+            return ;
 
+        _refreshedSubscription?.Dispose ( ) ;
+        DisposeMovementComponents ( ) ;
+        DisposeHeightAndSpeedSubscriptions ( ) ;
+        _heightAndSpeed?.Dispose ( ) ;
+        _subscriber?.Dispose ( ) ;
+        _subscriber = null ;
+        _device.Dispose ( ) ;
+
+        _finishedSubject.OnCompleted ( ) ;
+        _deviceNameChanged.OnCompleted ( ) ;
         GC.SuppressFinalize ( this ) ;
     }
 
@@ -189,35 +201,6 @@ public class DeskConnector
         deskLocker!.Unlock ( ) ;
 
         return Task.FromResult ( true ) ;
-    }
-
-    /// <summary>
-    ///     Finalizer to ensure unmanaged resources are released.
-    /// </summary>
-    ~DeskConnector ( )
-    {
-        Dispose ( false ) ;
-    }
-
-    protected virtual void Dispose ( bool disposing )
-    {
-        if ( Interlocked.Exchange ( ref _disposed ,
-                                    1 ) != 0 )
-            return ;
-
-        if ( disposing )
-        {
-            _refreshedSubscription?.Dispose ( ) ;
-            DisposeMovementComponents ( ) ;
-            DisposeHeightAndSpeedSubscriptions ( ) ;
-            _heightAndSpeed?.Dispose ( ) ;
-            _subscriber?.Dispose ( ) ;
-            _subscriber = null ;
-            _device.Dispose ( ) ;
-
-            _finishedSubject.OnCompleted ( ) ;
-            _deviceNameChanged.OnCompleted ( ) ;
-        }
     }
 
     private bool TryGetDeskMover ( out IDeskMover ? deskMover )
