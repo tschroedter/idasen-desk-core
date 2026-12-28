@@ -56,21 +56,7 @@ public class SimpleKeysAndValuesBase < TKey , TValue >
     }
 
     /// <inheritdoc />
-    public IEnumerable < string > Keys
-    {
-        get
-        {
-            lock ( _padlock )
-            {
-                // Avoid invalid casts; only include keys that are truly strings
-                return
-                [
-                    .. _dictionary.Keys
-                                  .OfType < string > ( )
-                ] ;
-            }
-        }
-    }
+    public IEnumerable < string > Keys => GetKeySnapshot ( ) ;
 
     /// <inheritdoc />
     [UsedImplicitly]
@@ -83,6 +69,9 @@ public class SimpleKeysAndValuesBase < TKey , TValue >
 
     [ UsedImplicitly ]
     public IEnumerable < string > GetKeys ( )
+        => GetKeySnapshot ( ) ;
+
+    private string [ ] GetKeySnapshot ( )
     {
         lock ( _padlock )
         {
