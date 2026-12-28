@@ -93,9 +93,12 @@ public abstract class CharacteristicBase
     /// <returns>This instance cast to <typeparamref name="T" />.</returns>
     /// <exception cref="ArgumentException">Thrown if the GATT service with <see cref="GattServiceUuid" /> cannot be found.</exception>
     /// <exception cref="InvalidCastException">Thrown if this instance cannot be cast to <typeparamref name="T" />.</exception>
+    /// <exception cref="ObjectDisposedException">Thrown if this instance has been disposed.</exception>
     public virtual T Initialize < T > ( )
         where T : class
     {
+        ThrowIfDisposed ( ) ;
+
         Guard.ArgumentNotNull ( GattServiceUuid ,
                                 nameof ( GattServiceUuid ) ) ;
 
@@ -110,8 +113,11 @@ public abstract class CharacteristicBase
     /// <summary>
     ///     Refreshes all known characteristics by reading their raw values and updating the local cache.
     /// </summary>
+    /// <exception cref="ObjectDisposedException">Thrown if this instance has been disposed.</exception>
     public virtual async Task Refresh ( )
     {
+        ThrowIfDisposed ( ) ;
+
         if ( Characteristics == null )
         {
             Logger.Error ( "{Property} is null" ,
@@ -140,6 +146,8 @@ public abstract class CharacteristicBase
     protected async Task < bool > TryWriteValueAsync ( string               key ,
                                                        IEnumerable < byte > bytes )
     {
+        ThrowIfDisposed ( ) ;
+
         try
         {
             return await DoTryWriteValueAsync ( key ,
@@ -207,5 +215,11 @@ public abstract class CharacteristicBase
             return ;
 
         _disposed = true ;
+    }
+
+    private void ThrowIfDisposed ( )
+    {
+        ObjectDisposedException.ThrowIf ( _disposed ,
+                                          this ) ;
     }
 }

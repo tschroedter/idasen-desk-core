@@ -42,6 +42,46 @@ public class CharacteristicBaseTest
     }
 
     [ TestMethod ]
+    public void Initialize_AfterDispose_ThrowsObjectDisposedException ( )
+    {
+        using var sut = CreateSut ( ) ;
+        sut.Dispose ( ) ;
+
+        Action action = ( ) => sut.Initialize < TestCharacteristicBase > ( ) ;
+
+        action.Should ( )
+              .Throw < ObjectDisposedException > ( ) ;
+    }
+
+    [ TestMethod ]
+    public async Task Refresh_AfterDispose_ThrowsObjectDisposedException ( )
+    {
+        using var sut = CreateSut ( ) ;
+        ServiceWrapper.Uuid.Returns ( sut.GattServiceUuid ) ;
+        sut.Initialize < TestCharacteristicBase > ( ) ;
+        sut.Dispose ( ) ;
+
+        var action = async ( ) => await sut.Refresh ( ) ;
+
+        await action.Should ( )
+                    .ThrowAsync < ObjectDisposedException > ( ) ;
+    }
+
+    [ TestMethod ]
+    public async Task TryWriteRawValue_AfterDispose_ThrowsObjectDisposedException ( )
+    {
+        using var sut = CreateSut ( ) ;
+        ServiceWrapper.Uuid.Returns ( sut.GattServiceUuid ) ;
+        sut.Initialize < TestCharacteristicBase > ( ) ;
+        sut.Dispose ( ) ;
+
+        var action = async ( ) => await sut.TryWriteRawValue ( RawValue1 ) ;
+
+        await action.Should ( )
+                    .ThrowAsync < ObjectDisposedException > ( ) ;
+    }
+
+    [ TestMethod ]
     public void Initialize_ForUnknownGattServiceUuid_Throws ( )
     {
         using var sut = CreateSut ( ) ;
