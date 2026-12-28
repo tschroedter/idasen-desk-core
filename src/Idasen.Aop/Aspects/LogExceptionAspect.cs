@@ -26,7 +26,7 @@ public sealed class LogExceptionAspect ( ILogger                    logger ,
         converter ?? throw new ArgumentNullException ( nameof ( converter ) ) ;
 
     /// <summary>
-    ///     Proceeds with the invocation and logs an error if an exception is thrown.
+    ///     Proceeds with the invocation and logs any exception. Exceptions are intentionally not rethrown.
     /// </summary>
     /// <param name="invocation">The intercepted method invocation.</param>
     public void Intercept ( IInvocation invocation )
