@@ -142,25 +142,20 @@ public class ReferenceOutput
 
     private void OnValueChanged ( GattCharacteristicValueChangedDetails details )
     {
-        var rawValue = details.Value.ToArray ( ) ;
+        var (rawValue , valueChanged) = HeightSpeedValueChangedConverter.Convert ( details ) ;
 
         Logger.Debug ( "Value={ValueHex}, Timestamp={Timestamp}, Uuid={Uuid}" ,
                        rawValue.ToHex ( ) ,
                        details.Timestamp ,
                        details.Uuid ) ;
 
-        if ( rawValue.Length != 4 )
+        if ( valueChanged == null )
         {
             Logger.Error ( "Failed, expected 4 bytes but received {Count}" ,
                            rawValue.Length ) ;
 
             return ;
         }
-
-        var valueChanged = new RawValueChangedDetails ( HeightSpeed ,
-                                                        rawValue ,
-                                                        details.Timestamp ,
-                                                        details.Uuid ) ;
 
         _subjectHeightSpeed.OnNext ( valueChanged ) ;
     }
