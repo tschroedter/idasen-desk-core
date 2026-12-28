@@ -220,6 +220,29 @@ public class CharacteristicBaseTest
     }
 
     [ TestMethod ]
+    public async Task Initialize_WhenReconnectFails_ClearsPreviousProviderAndCache ( )
+    {
+        using var sut = CreateSut ( ) ;
+        ServiceWrapper.Uuid.Returns ( sut.GattServiceUuid ) ;
+        sut.Initialize < TestCharacteristicBase > ( ) ;
+        await sut.Refresh ( ) ;
+        sut.RawValue.Should ( ).BeEquivalentTo ( RawValue1 ) ;
+
+        WrappersReadOnly.Clear ( ) ;
+
+        var initialize = ( ) => sut.Initialize < TestCharacteristicBase > ( ) ;
+
+        initialize.Should ( )
+                  .Throw < InvalidOperationException > ( ) ;
+
+        sut.Characteristics.Should ( ).BeNull ( ) ;
+        sut.RawValue.Should ( ).BeEmpty ( ) ;
+
+        await sut.Refresh ( ) ;
+        CharacteristicProvider.Received ( 1 ).Refresh ( Arg.Any < IReadOnlyDictionary < string , Guid > > ( ) ) ;
+    }
+
+    [ TestMethod ]
     public void Initialize_ForUnknownGattServiceUuid_Throws ( )
     {
         using var sut = CreateSut ( ) ;

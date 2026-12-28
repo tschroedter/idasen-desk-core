@@ -111,12 +111,14 @@ public abstract class CharacteristicBase
                 Guard.ArgumentNotNull ( GattServiceUuid ,
                                         nameof ( GattServiceUuid ) ) ;
 
+                Characteristics = null ;
+                _rawValueCacheRefresher.Reset ( ) ;
+
                 var characteristics = _serviceProviderResolver.Resolve ( Device ,
                                                                         GattServiceUuid ) ;
 
                 WithMapping < T > ( ) ;
                 Characteristics = characteristics ;
-                _rawValueCacheRefresher.Reset ( ) ;
 
                 return this as T ?? throw new InvalidCastException ( $"Can't cast {GetType ( )} to {typeof ( T )}" ) ;
             }
