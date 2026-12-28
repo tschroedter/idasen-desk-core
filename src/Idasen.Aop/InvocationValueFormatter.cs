@@ -2,7 +2,7 @@ using System.Collections ;
 
 namespace Idasen.Aop ;
 
-internal sealed class InvocationValueFormatter
+internal static class InvocationValueFormatter
 {
     private const int MaximumItemsToProcess = 1000 ;
 

@@ -4,7 +4,7 @@ using Castle.DynamicProxy ;
 
 namespace Idasen.Aop ;
 
-internal sealed class InvocationArgumentFormatter
+internal static class InvocationArgumentFormatter
 {
     internal static string Format ( IInvocation invocation )
     {
