@@ -25,6 +25,17 @@ public sealed class AllGattCharacteristicsProvider
         Populate(ReadCsvFile());
     }
 
+    internal AllGattCharacteristicsProvider(IEnumerable<CsvGattCharacteristic> records)
+    {
+        ArgumentNullException.ThrowIfNull(records);
+
+        OfficialGattCharacteristics = GetType().Namespace +
+                                      "." +
+                                      Filename;
+
+        Populate(records);
+    }
+
     public string OfficialGattCharacteristics { get; }
 
     public bool TryGetDescription(Guid uuid,
@@ -47,9 +58,16 @@ public sealed class AllGattCharacteristicsProvider
 
     private void Populate(IEnumerable<CsvGattCharacteristic> records)
     {
-        foreach (var record in records) _uuidToDescription[Guid.Parse(record.Uuid)] = record.Name;
+        foreach (var record in records)
+        {
+            var uuid = Guid.Parse(record.Uuid);
 
-        foreach (var (uuid, description) in _uuidToDescription) _descriptionToUuid[description] = uuid;
+            if (!_uuidToDescription.TryAdd(uuid, record.Name))
+                throw new InvalidDataException($"Duplicate GATT characteristic UUID '{uuid}' in {OfficialGattCharacteristics}.");
+
+            if (!_descriptionToUuid.TryAdd(record.Name, uuid))
+                throw new InvalidDataException($"Duplicate GATT characteristic name '{record.Name}' in {OfficialGattCharacteristics}.");
+        }
     }
 
     private CsvGattCharacteristic[] ReadCsvFile()

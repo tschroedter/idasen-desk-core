@@ -96,6 +96,43 @@ public class AllGattCharacteristicsProviderTests
     }
 
     [ TestMethod ]
+    public void Constructor_ForDuplicateUuid_ThrowsInvalidDataException ( )
+    {
+        var uuid = Guid.NewGuid ( ).ToString ( ) ;
+        var records = new [ ]
+                      {
+                          new CsvGattCharacteristic { Uuid = uuid , Name = "First" } ,
+                          new CsvGattCharacteristic { Uuid = uuid , Name = "Second" }
+                      } ;
+
+        FluentActions.Invoking ( ( ) => new AllGattCharacteristicsProvider ( records ) )
+                     .Should ( ).Throw < InvalidDataException > ( )
+                     .WithMessage ( $"*Duplicate GATT characteristic UUID '{uuid}'*" ) ;
+    }
+
+    [ TestMethod ]
+    public void Constructor_ForDuplicateDescription_ThrowsInvalidDataException ( )
+    {
+        var records = new [ ]
+                      {
+                          new CsvGattCharacteristic { Uuid = Guid.NewGuid ( ).ToString ( ) , Name = "Duplicate" } ,
+                          new CsvGattCharacteristic { Uuid = Guid.NewGuid ( ).ToString ( ) , Name = "Duplicate" }
+                      } ;
+
+        FluentActions.Invoking ( ( ) => new AllGattCharacteristicsProvider ( records ) )
+                     .Should ( ).Throw < InvalidDataException > ( )
+                     .WithMessage ( "*Duplicate GATT characteristic name 'Duplicate'*" ) ;
+    }
+
+    [ TestMethod ]
+    public void Constructor_ForNullRecords_ThrowsArgumentNullException ( )
+    {
+        FluentActions.Invoking ( ( ) => new AllGattCharacteristicsProvider ( null! ) )
+                     .Should ( ).Throw < ArgumentNullException > ( )
+                     .WithParameterName ( "records" ) ;
+    }
+
+    [ TestMethod ]
     public void OfficialGattCharacteristics_ForInvoked_ResourceFilename ( )
     {
         CreateSut ( ).OfficialGattCharacteristics
