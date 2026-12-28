@@ -502,10 +502,10 @@ public class ReferenceOutputTest
         firstNotificationStarted.Wait ( TimeSpan.FromSeconds ( 5 ) )
                                .Should ( )
                                .BeTrue ( ) ;
-        Thread ? secondPublisherThread = null ;
+        using var secondPublishStarted = new ManualResetEventSlim ( ) ;
         var secondPublish = Task.Run ( ( ) =>
         {
-            secondPublisherThread = Thread.CurrentThread ;
+            secondPublishStarted.Set ( ) ;
             gattObserver!.OnNext ( new GattCharacteristicValueChangedDetails ( Guid.NewGuid ( ) ,
                                                                                [ 5 , 6 , 7 , 8 ] ,
                                                                                DateTimeOffset.Now ) ) ;
@@ -513,11 +513,9 @@ public class ReferenceOutputTest
 
         try
         {
-            SpinWait.SpinUntil ( ( ) => secondPublisherThread != null &&
-                                        ( secondPublisherThread.ThreadState & ThreadState.WaitSleepJoin ) != 0 ,
-                                 TimeSpan.FromSeconds ( 5 ) )
-                     .Should ( )
-                     .BeTrue ( ) ;
+            secondPublishStarted.Wait ( TimeSpan.FromSeconds ( 5 ) )
+                                .Should ( )
+                                .BeTrue ( ) ;
             maximumActiveNotifications.Should ( ).Be ( 1 ) ;
         }
         finally
