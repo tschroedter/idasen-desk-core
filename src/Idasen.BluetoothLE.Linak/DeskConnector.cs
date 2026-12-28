@@ -41,7 +41,11 @@ public class DeskConnector
     private IDisposable ?         _finishedSubscription ;
     private IDeskHeightAndSpeed ? _heightAndSpeed ;
     private IDisposable ?         _subscriber ;
-    private int                   _disposed ;
+    private TaskCompletionSource  _movementOperationsResumed = CreateCompletedSignal ( ) ;
+    private TaskCompletionSource ? _movementOperationsDrained ;
+    private int                    _activeMovementOperations ;
+    private int                    _disposed ;
+    private bool                   _movementOperationsBlocked ;
 
     /// <summary>
     ///     Initializes a new instance of the <see cref="DeskConnector" /> class.
@@ -107,6 +111,12 @@ public class DeskConnector
                                         1 ) != 0 )
                 return ;
 
+            _movementOperationsBlocked = true ;
+            _movementOperationsResumed.TrySetResult ( ) ;
+
+            while ( _activeMovementOperations > 0 )
+                _ = Monitor.Wait ( _lifecycleGate ) ;
+
             _refreshedSubscription?.Dispose ( ) ;
             DisposeMovementComponents ( ) ;
             DisposeHeightAndSpeedSubscriptions ( ) ;
@@ -146,19 +156,39 @@ public class DeskConnector
     /// <inheritdoc />
     public async Task < bool > MoveUpAsync ( )
     {
-        if ( ! TryGetDeskMover ( out var deskMover ) )
+        if ( ! await EnterMovementOperationAsync ( ).ConfigureAwait ( false ) )
             return false ;
 
-        return await deskMover!.Up ( ).ConfigureAwait ( false ) ;
+        try
+        {
+            if ( ! TryGetDeskMover ( out var deskMover ) )
+                return false ;
+
+            return await deskMover!.Up ( ).ConfigureAwait ( false ) ;
+        }
+        finally
+        {
+            ExitMovementOperation ( ) ;
+        }
     }
 
     /// <inheritdoc />
     public async Task < bool > MoveDownAsync ( )
     {
-        if ( ! TryGetDeskMover ( out var deskMover ) )
+        if ( ! await EnterMovementOperationAsync ( ).ConfigureAwait ( false ) )
             return false ;
 
-        return await deskMover!.Down ( ).ConfigureAwait ( false ) ;
+        try
+        {
+            if ( ! TryGetDeskMover ( out var deskMover ) )
+                return false ;
+
+            return await deskMover!.Down ( ).ConfigureAwait ( false ) ;
+        }
+        finally
+        {
+            ExitMovementOperation ( ) ;
+        }
     }
 
     /// <inheritdoc />
@@ -167,47 +197,163 @@ public class DeskConnector
     /// <inheritdoc />
     public void MoveTo ( uint targetHeight )
     {
-        if ( ! TryGetDeskMover ( out var deskMover ) )
+        if ( ! EnterMovementOperation ( ) )
             return ;
 
-        deskMover!.TargetHeight = targetHeight ;
+        try
+        {
+            if ( ! TryGetDeskMover ( out var deskMover ) )
+                return ;
 
-        if ( targetHeight == 0u )
-            throw new ArgumentException ( "TargetHeight can't be zero" ,
-                                          nameof ( targetHeight ) ) ;
+            deskMover!.TargetHeight = targetHeight ;
 
-        deskMover.Start ( ) ;
+            if ( targetHeight == 0u )
+                throw new ArgumentException ( "TargetHeight can't be zero" ,
+                                              nameof ( targetHeight ) ) ;
+
+            deskMover.Start ( ) ;
+        }
+        finally
+        {
+            ExitMovementOperation ( ) ;
+        }
     }
 
     /// <inheritdoc />
     public async Task < bool > MoveStopAsync ( )
     {
-        if ( ! TryGetDeskMover ( out var deskMover ) )
+        if ( ! await EnterMovementOperationAsync ( ).ConfigureAwait ( false ) )
             return false ;
 
-        return await deskMover!.StopMovement ( ).ConfigureAwait ( false ) ;
+        try
+        {
+            if ( ! TryGetDeskMover ( out var deskMover ) )
+                return false ;
+
+            return await deskMover!.StopMovement ( ).ConfigureAwait ( false ) ;
+        }
+        finally
+        {
+            ExitMovementOperation ( ) ;
+        }
     }
 
     /// <inheritdoc />
     public Task < bool > MoveLockAsync ( )
     {
-        if ( ! TryGetDeskLocker ( out var deskLocker ) )
+        if ( ! EnterMovementOperation ( ) )
             return Task.FromResult ( false ) ;
 
-        deskLocker!.Lock ( ) ;
+        try
+        {
+            if ( ! TryGetDeskLocker ( out var deskLocker ) )
+                return Task.FromResult ( false ) ;
 
-        return Task.FromResult ( true ) ;
+            deskLocker!.Lock ( ) ;
+
+            return Task.FromResult ( true ) ;
+        }
+        finally
+        {
+            ExitMovementOperation ( ) ;
+        }
     }
 
     /// <inheritdoc />
     public Task < bool > MoveUnlockAsync ( )
     {
-        if ( ! TryGetDeskLocker ( out var deskLocker ) )
+        if ( ! EnterMovementOperation ( ) )
             return Task.FromResult ( false ) ;
 
-        deskLocker!.Unlock ( ) ;
+        try
+        {
+            if ( ! TryGetDeskLocker ( out var deskLocker ) )
+                return Task.FromResult ( false ) ;
 
-        return Task.FromResult ( true ) ;
+            deskLocker!.Unlock ( ) ;
+
+            return Task.FromResult ( true ) ;
+        }
+        finally
+        {
+            ExitMovementOperation ( ) ;
+        }
+    }
+
+    private async Task < bool > EnterMovementOperationAsync ( )
+    {
+        while ( true )
+        {
+            Task resumed ;
+
+            lock ( _lifecycleGate )
+            {
+                if ( Volatile.Read ( ref _disposed ) != 0 )
+                    return false ;
+
+                if ( ! _movementOperationsBlocked )
+                {
+                    _activeMovementOperations++ ;
+                    return true ;
+                }
+
+                resumed = _movementOperationsResumed.Task ;
+            }
+
+            await resumed.ConfigureAwait ( false ) ;
+        }
+    }
+
+    private bool EnterMovementOperation ( )
+    {
+        return EnterMovementOperationAsync ( ).GetAwaiter ( ).GetResult ( ) ;
+    }
+
+    private void ExitMovementOperation ( )
+    {
+        lock ( _lifecycleGate )
+        {
+            _activeMovementOperations-- ;
+
+            if ( _activeMovementOperations == 0 )
+            {
+                _movementOperationsDrained?.TrySetResult ( ) ;
+                Monitor.PulseAll ( _lifecycleGate ) ;
+            }
+        }
+    }
+
+    private Task BlockMovementOperationsAsync ( )
+    {
+        lock ( _lifecycleGate )
+        {
+            _movementOperationsBlocked = true ;
+            _movementOperationsResumed = new TaskCompletionSource ( TaskCreationOptions.RunContinuationsAsynchronously ) ;
+
+            if ( _activeMovementOperations == 0 )
+                return Task.CompletedTask ;
+
+            _movementOperationsDrained = new TaskCompletionSource ( TaskCreationOptions.RunContinuationsAsynchronously ) ;
+            return _movementOperationsDrained.Task ;
+        }
+    }
+
+    private void ResumeMovementOperations ( )
+    {
+        lock ( _lifecycleGate )
+        {
+            _movementOperationsBlocked = false ;
+            _movementOperationsDrained = null ;
+            _movementOperationsResumed.TrySetResult ( ) ;
+        }
+    }
+
+    private static TaskCompletionSource CreateCompletedSignal ( )
+    {
+        var signal = new TaskCompletionSource ( TaskCreationOptions.RunContinuationsAsynchronously ) ;
+        signal.SetResult ( ) ;
+
+        return signal ;
     }
 
     private bool TryGetDeskMover ( out IDeskMover ? deskMover )
@@ -308,16 +454,25 @@ public class DeskConnector
 
             await refreshTask.ConfigureAwait ( false ) ;
 
-            lock ( _lifecycleGate )
+            await BlockMovementOperationsAsync ( ).ConfigureAwait ( false ) ;
+
+            try
             {
-                if ( Volatile.Read ( ref _disposed ) != 0 )
-                    return ;
+                lock ( _lifecycleGate )
+                {
+                    if ( Volatile.Read ( ref _disposed ) != 0 )
+                        return ;
 
-                var heightAndSpeed = InitializeHeightAndSpeed ( ) ;
-                InitializeMovementComponents ( heightAndSpeed ) ;
+                    var heightAndSpeed = InitializeHeightAndSpeed ( ) ;
+                    InitializeMovementComponents ( heightAndSpeed ) ;
 
-                _subjects.RefreshedChanged
-                         .OnNext ( true ) ;
+                    _subjects.RefreshedChanged
+                             .OnNext ( true ) ;
+                }
+            }
+            finally
+            {
+                ResumeMovementOperations ( ) ;
             }
         }
         finally

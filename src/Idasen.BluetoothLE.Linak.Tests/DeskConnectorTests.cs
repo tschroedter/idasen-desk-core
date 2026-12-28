@@ -369,6 +369,64 @@ public sealed class DeskConnectorTests : IDisposable
     }
 
     [ TestMethod ]
+    public async Task MoveStopAsync_CanRunWhileMovementCommandIsInFlight ( )
+    {
+        using var sut = CreateSut ( ) ;
+        var       movementStarted = new TaskCompletionSource ( TaskCreationOptions.RunContinuationsAsynchronously ) ;
+        var       movementCompletion = new TaskCompletionSource < bool > ( TaskCreationOptions.RunContinuationsAsynchronously ) ;
+        _mover.Up ( ).Returns ( _ =>
+        {
+            movementStarted.TrySetResult ( ) ;
+            return movementCompletion.Task ;
+        } ) ;
+        _mover.StopMovement ( ).Returns ( Task.FromResult ( true ) ) ;
+        await InvokeOnGattServicesRefreshedAsync ( sut ,
+                                                   GattCommunicationStatus.Success ) ;
+
+        var movement = sut.MoveUpAsync ( ) ;
+        await movementStarted.Task.WaitAsync ( TimeSpan.FromSeconds ( 5 ) ) ;
+
+        ( await sut.MoveStopAsync ( ).WaitAsync ( TimeSpan.FromSeconds ( 5 ) ) ).Should ( ).BeTrue ( ) ;
+        await _mover.Received ( ).StopMovement ( ) ;
+
+        movementCompletion.SetResult ( true ) ;
+        ( await movement ).Should ( ).BeTrue ( ) ;
+    }
+
+    [ TestMethod ]
+    public async Task Dispose_WaitsForInFlightMovementCommand ( )
+    {
+        using var sut = CreateSut ( ) ;
+        var       movementStarted = new TaskCompletionSource ( TaskCreationOptions.RunContinuationsAsynchronously ) ;
+        var       movementCompletion = new TaskCompletionSource < bool > ( TaskCreationOptions.RunContinuationsAsynchronously ) ;
+        var       disposeStarted = new TaskCompletionSource ( TaskCreationOptions.RunContinuationsAsynchronously ) ;
+        _mover.Up ( ).Returns ( _ =>
+        {
+            movementStarted.TrySetResult ( ) ;
+            return movementCompletion.Task ;
+        } ) ;
+        await InvokeOnGattServicesRefreshedAsync ( sut ,
+                                                   GattCommunicationStatus.Success ) ;
+
+        var movement = sut.MoveUpAsync ( ) ;
+        await movementStarted.Task.WaitAsync ( TimeSpan.FromSeconds ( 5 ) ) ;
+
+        var dispose = Task.Run ( ( ) =>
+        {
+            disposeStarted.TrySetResult ( ) ;
+            sut.Dispose ( ) ;
+        } ) ;
+        await disposeStarted.Task.WaitAsync ( TimeSpan.FromSeconds ( 5 ) ) ;
+        _mover.DidNotReceive ( ).Dispose ( ) ;
+
+        movementCompletion.SetResult ( true ) ;
+        ( await movement ).Should ( ).BeTrue ( ) ;
+        await dispose.WaitAsync ( TimeSpan.FromSeconds ( 5 ) ) ;
+
+        _mover.Received ( 1 ).Dispose ( ) ;
+    }
+
+    [ TestMethod ]
     public async Task Dispose_DuringRefresh_DoesNotRecreateComponentsAfterRefreshCompletes ( )
     {
         using var sut = CreateSut ( ) ;
