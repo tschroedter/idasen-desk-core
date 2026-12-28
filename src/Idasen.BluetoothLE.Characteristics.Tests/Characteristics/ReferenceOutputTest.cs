@@ -402,6 +402,43 @@ public class ReferenceOutputTest
     }
 
     [ TestMethod ]
+    public async Task Refresh_WhenDisposedDuringRead_DoesNotSubscribeToValueChanges ( )
+    {
+        using var valueChanges = new Subject < GattCharacteristicValueChangedDetails > ( ) ;
+        using var outputChanges = new Subject < RawValueChangedDetails > ( ) ;
+        var scheduler = new TestScheduler ( ) ;
+        using var sut = CreateSut ( scheduler ,
+                                    outputChanges ) ;
+        var readStarted = new TaskCompletionSource ( TaskCreationOptions.RunContinuationsAsynchronously ) ;
+        var readResult = new TaskCompletionSource < (bool , byte [ ]) > ( TaskCreationOptions.RunContinuationsAsynchronously ) ;
+
+        RawValueReader.TryReadValueAsync ( CharacteristicWrapper1 )
+                      .Returns ( _ =>
+                      {
+                          readStarted.TrySetResult ( ) ;
+                          return readResult.Task ;
+                      } ) ;
+        CharacteristicWrapper1.ValueChanged.Returns ( valueChanges ) ;
+        ServiceWrapper.Uuid.Returns ( sut.GattServiceUuid ) ;
+        sut.Initialize < ReferenceOutput > ( ) ;
+
+        var notifications = new List < RawValueChangedDetails > ( ) ;
+        using var outputSubscription = sut.HeightSpeedChanged.Subscribe ( notifications.Add ) ;
+        var refreshTask = sut.Refresh ( ) ;
+        await readStarted.Task ;
+        sut.Dispose ( ) ;
+        readResult.SetResult ( ( true , RawValue1 ) ) ;
+        await refreshTask ;
+
+        scheduler.Start ( ) ;
+        valueChanges.OnNext ( new GattCharacteristicValueChangedDetails ( Guid.NewGuid ( ) ,
+                                                                           [ 1 , 2 , 3 , 4 ] ,
+                                                                           DateTimeOffset.Now ) ) ;
+
+        notifications.Should ( ).BeEmpty ( ) ;
+    }
+
+    [ TestMethod ]
     public async Task ValueChanged_ForInvalidValueLength_DoesNotNotify ( )
     {
         using var valueChanges = new Subject < GattCharacteristicValueChangedDetails > ( ) ;

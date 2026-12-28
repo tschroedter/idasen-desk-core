@@ -89,6 +89,9 @@ public class ReferenceOutput
 
         await base.Refresh ( ) ;
 
+        if ( _disposed )
+            return ;
+
         if ( Characteristics == null )
         {
             Logger.Error ( "{Property} is null" ,
