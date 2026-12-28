@@ -72,6 +72,18 @@ public class MaskExtensionsTests
     }
 
     [ TestMethod ]
+    public void IsSensitiveData_ForIncidentalKeySubstring_ReturnsFalse ( )
+    {
+        "monkey".IsSensitiveData ( ).Should ( ).BeFalse ( ) ;
+    }
+
+    [ TestMethod ]
+    public void IsSensitiveData_ForCamelCaseKeyName_ReturnsTrue ( )
+    {
+        "apiKey".IsSensitiveData ( ).Should ( ).BeTrue ( ) ;
+    }
+
+    [ TestMethod ]
     public void MaskAddress_ForShortAddress_ReturnsOriginal ( )
     {
         // Arrange

@@ -7,7 +7,6 @@ public static class MaskExtensions
         "password" ,
         "token" ,
         "secret" ,
-        "key" ,
         "address" ,
         "mac" ,
         "deviceAddress"
@@ -45,6 +44,33 @@ public static class MaskExtensions
 
         return SensitiveKeywords.Any ( keyword => value.Contains ( keyword ,
                                                                    StringComparison
-                                                                      .OrdinalIgnoreCase ) ) ;
+                                                                      .OrdinalIgnoreCase ) ) ||
+               ContainsKeyToken ( value ) ;
+    }
+
+    private static bool ContainsKeyToken ( string value )
+    {
+        var keyIndex = value.IndexOf ( "key" ,
+                                       StringComparison.OrdinalIgnoreCase ) ;
+
+        while ( keyIndex >= 0 )
+        {
+            var previousCharacterIsBoundary = keyIndex == 0 ||
+                                              ! char.IsLetterOrDigit ( value [ keyIndex - 1 ] ) ||
+                                              ( char.IsUpper ( value [ keyIndex ] ) &&
+                                                char.IsLower ( value [ keyIndex - 1 ] ) ) ;
+            var keyEnd = keyIndex + "key".Length ;
+            var nextCharacterIsBoundary = keyEnd == value.Length ||
+                                          ! char.IsLetterOrDigit ( value [ keyEnd ] ) ;
+
+            if ( previousCharacterIsBoundary && nextCharacterIsBoundary )
+                return true ;
+
+            keyIndex = value.IndexOf ( "key" ,
+                                       keyEnd ,
+                                       StringComparison.OrdinalIgnoreCase ) ;
+        }
+
+        return false ;
     }
 }
