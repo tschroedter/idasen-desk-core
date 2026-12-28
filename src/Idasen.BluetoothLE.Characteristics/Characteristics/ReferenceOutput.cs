@@ -81,6 +81,9 @@ public class ReferenceOutput
 
     public override async Task Refresh ( )
     {
+        if ( _disposed )
+            return ;
+
         _subscriber?.Dispose ( ) ;
         _subscriber = null ;
 

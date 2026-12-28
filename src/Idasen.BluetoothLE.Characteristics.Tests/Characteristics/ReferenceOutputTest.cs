@@ -375,6 +375,33 @@ public class ReferenceOutputTest
     }
 
     [ TestMethod ]
+    public async Task Refresh_AfterDispose_DoesNotResubscribeToValueChanges ( )
+    {
+        using var valueChanges = new Subject < GattCharacteristicValueChangedDetails > ( ) ;
+        using var outputChanges = new Subject < RawValueChangedDetails > ( ) ;
+        var scheduler = new TestScheduler ( ) ;
+        using var sut = CreateSut ( scheduler ,
+                                    outputChanges ) ;
+        CharacteristicWrapper1.ValueChanged.Returns ( valueChanges ) ;
+        ServiceWrapper.Uuid.Returns ( sut.GattServiceUuid ) ;
+
+        await sut.Initialize < ReferenceOutput > ( ).Refresh ( ) ;
+        scheduler.Start ( ) ;
+
+        var notifications = new List < RawValueChangedDetails > ( ) ;
+        using var outputSubscription = sut.HeightSpeedChanged.Subscribe ( notifications.Add ) ;
+        sut.Dispose ( ) ;
+
+        await sut.Refresh ( ) ;
+        scheduler.Start ( ) ;
+        valueChanges.OnNext ( new GattCharacteristicValueChangedDetails ( Guid.NewGuid ( ) ,
+                                                                           [ 1 , 2 , 3 , 4 ] ,
+                                                                           DateTimeOffset.Now ) ) ;
+
+        notifications.Should ( ).BeEmpty ( ) ;
+    }
+
+    [ TestMethod ]
     public async Task ValueChanged_ForInvalidValueLength_DoesNotNotify ( )
     {
         using var valueChanges = new Subject < GattCharacteristicValueChangedDetails > ( ) ;
