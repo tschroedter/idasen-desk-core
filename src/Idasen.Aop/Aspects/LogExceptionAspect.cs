@@ -18,10 +18,10 @@ public sealed class LogExceptionAspect ( ILogger                    logger ,
                                          IInvocationToTextConverter converter )
     : IInterceptor
 {
+    private readonly ILogger _logger = logger ?? throw new ArgumentNullException ( nameof ( logger ) ) ;
+
     private readonly IInvocationToTextConverter _converter =
         converter ?? throw new ArgumentNullException ( nameof ( converter ) ) ;
-
-    private readonly ILogger _logger = logger ?? throw new ArgumentNullException ( nameof ( logger ) ) ;
 
     /// <summary>
     ///     Proceeds with the invocation and logs an error if an exception is thrown.
@@ -42,7 +42,6 @@ public sealed class LogExceptionAspect ( ILogger                    logger ,
             _logger.Error ( exception ,
                             "{Invocation}" ,
                             _converter.Convert ( invocation ) ) ;
-            throw ;
         }
     }
 }
