@@ -1,6 +1,3 @@
-using System.Collections ;
-using System.Reflection ;
-using System.Text ;
 using Castle.DynamicProxy ;
 using Idasen.Aop.Interfaces ;
 using JetBrains.Annotations ;
@@ -22,14 +19,12 @@ public sealed class InvocationToTextConverter : IInvocationToTextConverter
     {
         ArgumentNullException.ThrowIfNull ( invocation ) ;
 
-        // Prefer the declaring type to avoid Castle proxy type names (e.g., SampleProxy)
         var type = invocation.Method.DeclaringType ??
                    invocation.TargetType ??
                    invocation.Proxy.GetType ( ).BaseType ;
 
         var typeName = type?.FullName ?? "UnknownType" ;
-
-        var arguments = ConvertArgumentsToString ( invocation ) ;
+        var arguments = InvocationArgumentFormatter.Format ( invocation ) ;
 
         return $"{typeName}.{invocation.Method.Name}({arguments})" ;
     }
@@ -42,151 +37,5 @@ public sealed class InvocationToTextConverter : IInvocationToTextConverter
     /// <returns>Formatted argument list.</returns>
     [ UsedImplicitly ]
     internal static string ConvertArgumentsToString ( object [ ] arguments )
-    {
-        if ( arguments.Length == 0 )
-            return string.Empty ;
-
-        var builder = new StringBuilder ( ) ;
-
-        for ( var i = 0 ; i < arguments.Length ; i ++ )
-        {
-            _ = builder.Append ( $"arg{i}=" ) ;
-            _ = builder.Append ( ToValueString ( arguments [ i ] ) ) ;
-
-            if ( i < arguments.Length - 1 )
-                _ = builder.Append ( ',' ) ;
-        }
-
-        return builder.ToString ( ) ;
-    }
-
-    /// <summary>
-    ///     Converts an invocation's arguments to a comma-separated string including parameter names (and modifiers) with
-    ///     values.
-    /// </summary>
-    private static string ConvertArgumentsToString ( IInvocation invocation )
-    {
-        var args = invocation.Arguments ;
-
-        if ( args.Length == 0 )
-            return string.Empty ;
-
-        var parameters = invocation.Method.GetParameters ( ) ;
-        var builder    = new StringBuilder ( ) ;
-
-        for ( var i = 0 ; i < args.Length ; i ++ )
-        {
-            var name = i < parameters.Length
-                           ? parameters [ i ].Name
-                           : $"arg{i}" ;
-            var p = i < parameters.Length
-                        ? parameters [ i ]
-                        : null ;
-            var modifier = GetParamModifier ( p ) ;
-
-            _ = builder.Append ( modifier ) ;
-            _ = builder.Append ( name ) ;
-            _ = builder.Append ( '=' ) ;
-            _ = builder.Append ( ToValueString ( args [ i ] ) ) ;
-
-            if ( i < args.Length - 1 )
-                _ = builder.Append ( ',' ) ;
-        }
-
-        return builder.ToString ( ) ;
-    }
-
-    private static string GetParamModifier ( ParameterInfo ? p )
-    {
-        if ( p == null )
-            return string.Empty ;
-
-        if ( p.IsOut )
-            return "out " ;
-
-        // IsByRef is true for ref/out
-        if ( p.ParameterType.IsByRef ) return "ref " ;
-
-        return p.IsDefined ( typeof ( ParamArrayAttribute ) ,
-                             false )
-                   ? "params "
-                   : string.Empty ;
-    }
-
-    private static string ToValueString ( object ? value )
-    {
-        if ( value is null ) return "null" ;
-
-        // Mask sensitive data based on type or name
-        if ( value is string strValue &&
-             strValue.IsSensitiveData ( ) )
-            return "[REDACTED]" ;
-
-        // Arrays -> length in brackets, e.g., [100]
-        if ( value is Array array )
-            return array.Length > 1000 // Safeguard for large arrays
-                       ? "[Array too large to process]"
-                       : $"[{array.Length}]" ;
-
-        // Non-generic IDictionary -> number of keys in brackets
-        if ( value is IDictionary dict )
-            return dict.Count > 1000 // Safeguard for large dictionaries
-                       ? "[Dictionary too large to process]"
-                       : $"[{dict.Count}]" ;
-
-        // Generic IDictionary<,> or IReadOnlyDictionary<,> -> use Count
-        var genericDictCount = TryGetGenericDictionaryCount ( value ) ;
-
-        if ( genericDictCount.HasValue )
-            return genericDictCount.Value > 1000 // Safeguard for large generic dictionaries
-                       ? "[Generic Dictionary too large to process]"
-                       : $"[{genericDictCount.Value}]" ;
-
-        // Other IEnumerable -> log count of items if possible
-        if ( value is not IEnumerable enumerable ||
-             value is string )
-            return value.ToString ( ) ?? value.GetType ( ).Name ;
-
-        var count = enumerable.Cast < object > ( ).Take ( 1000 ).Count ( ) ; // Limit to 1000 items for performance
-        return $"enumerable[{count}]" ;
-
-        // Fallback: plain ToString
-    }
-
-    private static int ? TryGetGenericDictionaryCount ( object ? value )
-    {
-        if ( value == null ) return null ;
-
-        var t = value.GetType ( ) ;
-
-        foreach ( var i in t.GetInterfaces ( ) )
-        {
-            if ( ! i.IsGenericType )
-                continue ;
-
-            var def = i.GetGenericTypeDefinition ( ) ;
-
-            if ( def != typeof ( IDictionary < , > ) &&
-                 def != typeof ( IReadOnlyDictionary < , > ) )
-                continue ;
-
-            // Validate the type before accessing properties
-            if ( ! typeof ( IEnumerable ).IsAssignableFrom ( i ) )
-                continue ;
-
-            // Prefer the Count property on the interface, else try on the concrete type
-            var prop = i.GetProperty ( "Count" ) ?? t.GetProperty ( "Count" ) ;
-
-            if ( prop              == null ||
-                 prop.PropertyType != typeof ( int ) )
-                continue ;
-
-            var v = prop.GetValue ( value ) ;
-
-            if ( v is int c )
-                return c ;
-        }
-
-        return null ;
-    }
+        => InvocationArgumentFormatter.Format ( arguments ) ;
 }
