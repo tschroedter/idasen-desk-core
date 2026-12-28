@@ -125,6 +125,21 @@ public class CharacteristicBaseTest
     }
 
     [ TestMethod ]
+    public void Initialize_WhenCalledConcurrently_ResolvesProviderOnce ( )
+    {
+        using var sut = CreateSut ( ) ;
+        ServiceWrapper.Uuid.Returns ( sut.GattServiceUuid ) ;
+        var initialized = new TestCharacteristicBase [ 32 ] ;
+
+        Parallel.For ( 0 ,
+                       initialized.Length ,
+                       index => initialized [ index ] = sut.Initialize < TestCharacteristicBase > ( ) ) ;
+
+        initialized.Should ( ).OnlyContain ( instance => ReferenceEquals ( instance , sut ) ) ;
+        ProviderFactory.Received ( 1 ).Create ( ResultWrapper ) ;
+    }
+
+    [ TestMethod ]
     public void Initialize_ForUnknownGattServiceUuid_Throws ( )
     {
         using var sut = CreateSut ( ) ;

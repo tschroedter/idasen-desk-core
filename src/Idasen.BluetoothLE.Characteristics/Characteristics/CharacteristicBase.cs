@@ -30,13 +30,14 @@ public abstract class CharacteristicBase
     private readonly ICharacteristicBaseToStringConverter _toStringConverter ;
     private readonly GattServiceProviderResolver           _serviceProviderResolver ;
     private readonly RawValueCacheRefresher                _rawValueCacheRefresher ;
+    private readonly object                                 _initializationGate = new ( ) ;
 
     // The high bit closes admission; the lower bits count operations admitted before disposal.
     private const long DisposedState = long.MinValue ;
 
     private long _operationState ;
 
-    internal IGattCharacteristicProvider ? Characteristics ;
+    internal volatile IGattCharacteristicProvider ? Characteristics ;
 
     protected CharacteristicBase ( ILogger                              logger ,
                                    IScheduler                           scheduler ,
@@ -92,6 +93,7 @@ public abstract class CharacteristicBase
     ///     and applying the mapping for type <typeparamref name="T" />. Returns this instance cast to
     ///     <typeparamref name="T" />.
     /// </summary>
+    /// <remarks>Repeated calls reuse the provider created by the first successful initialization.</remarks>
     /// <typeparam name="T">The characteristic-specific type to cast and return.</typeparam>
     /// <returns>This instance cast to <typeparamref name="T" />.</returns>
     /// <exception cref="ArgumentException">Thrown if the GATT service with <see cref="GattServiceUuid" /> cannot be found.</exception>
@@ -104,15 +106,22 @@ public abstract class CharacteristicBase
 
         try
         {
-            Guard.ArgumentNotNull ( GattServiceUuid ,
-                                    nameof ( GattServiceUuid ) ) ;
+            lock ( _initializationGate )
+            {
+                if ( Characteristics == null )
+                {
+                    Guard.ArgumentNotNull ( GattServiceUuid ,
+                                            nameof ( GattServiceUuid ) ) ;
 
-            Characteristics = _serviceProviderResolver.Resolve ( Device ,
-                                                                   GattServiceUuid ) ;
+                    var characteristics = _serviceProviderResolver.Resolve ( Device ,
+                                                                            GattServiceUuid ) ;
 
-            WithMapping < T > ( ) ;
+                    WithMapping < T > ( ) ;
+                    Characteristics = characteristics ;
+                }
 
-            return this as T ?? throw new InvalidCastException ( $"Can't cast {GetType ( )} to {typeof ( T )}" ) ;
+                return this as T ?? throw new InvalidCastException ( $"Can't cast {GetType ( )} to {typeof ( T )}" ) ;
+            }
         }
         finally
         {
