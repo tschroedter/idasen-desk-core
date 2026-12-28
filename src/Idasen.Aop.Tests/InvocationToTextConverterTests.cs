@@ -209,6 +209,91 @@ public class InvocationToTextConverterTests
     }
 
     [ TestMethod ]
+    public void Convert_SensitiveParameterName_IsRedacted ( )
+    {
+        var target    = new Sample ( ) ;
+        var proxy     = CreateProxy ( target ) ;
+        var converter = CreateConverter ( ) ;
+
+        var invocation = Intercept ( proxy ,
+                                     p => p.WithOrdinaryString ( "normal-value" ) ) ;
+        var text = converter.Convert ( invocation ) ;
+
+        text.Should ( ).Contain ( "deviceAddress=[REDACTED]" ) ;
+    }
+
+    [ TestMethod ]
+    public void Convert_NullArgument_PrintsNull ( )
+    {
+        var target    = new Sample ( ) ;
+        var proxy     = CreateProxy ( target ) ;
+        var converter = CreateConverter ( ) ;
+
+        var invocation = Intercept ( proxy ,
+                                     p => p.WithObject ( null! ) ) ;
+        var text = converter.Convert ( invocation ) ;
+
+        text.Should ( ).Contain ( "o=null" ) ;
+    }
+
+    [ TestMethod ]
+    public void Convert_EmptyEnumerable_PrintsZeroCount ( )
+    {
+        var target    = new Sample ( ) ;
+        var proxy     = CreateProxy ( target ) ;
+        var converter = CreateConverter ( ) ;
+
+        var invocation = Intercept ( proxy ,
+                                     p => p.WithObject ( Array.Empty < int > ( ) ) ) ;
+        var text = converter.Convert ( invocation ) ;
+
+        text.Should ( ).Contain ( "o=[0]" ) ;
+    }
+
+    [ TestMethod ]
+    public void Convert_LargeEnumerable_IsLimited ( )
+    {
+        var target    = new Sample ( ) ;
+        var proxy     = CreateProxy ( target ) ;
+        var converter = CreateConverter ( ) ;
+
+        var values = Enumerable.Range ( 1 , 1001 ).ToList ( ) ;
+        var invocation = Intercept ( proxy ,
+                                     p => p.WithObject ( values ) ) ;
+        var text = converter.Convert ( invocation ) ;
+
+        text.Should ( ).Contain ( "o=enumerable[1000]" ) ;
+    }
+
+    [ TestMethod ]
+    public void Convert_ThrowingEnumerable_PrintsFallback ( )
+    {
+        var target    = new Sample ( ) ;
+        var proxy     = CreateProxy ( target ) ;
+        var converter = CreateConverter ( ) ;
+
+        var invocation = Intercept ( proxy ,
+                                     p => p.WithObject ( new ThrowingEnumerable ( ) ) ) ;
+        var text = converter.Convert ( invocation ) ;
+
+        text.Should ( ).Contain ( "o=[Enumerable could not be processed]" ) ;
+    }
+
+    [ TestMethod ]
+    public void Convert_PlainObject_UsesToString ( )
+    {
+        var target    = new Sample ( ) ;
+        var proxy     = CreateProxy ( target ) ;
+        var converter = CreateConverter ( ) ;
+
+        var invocation = Intercept ( proxy ,
+                                     p => p.WithObject ( new PlainValue ( ) ) ) ;
+        var text = converter.Convert ( invocation ) ;
+
+        text.Should ( ).Contain ( "o=plain-value" ) ;
+    }
+
+    [ TestMethod ]
     public void Convert_NullInvocation_Throws ( )
     {
         var converter = CreateConverter ( ) ;
@@ -337,6 +422,10 @@ public class InvocationToTextConverterTests
         {
         }
 
+        public virtual void WithOrdinaryString ( string deviceAddress )
+        {
+        }
+
         public virtual void WithRefOut ( ref int    x ,
                                          out string y )
         {
@@ -376,5 +465,21 @@ public class InvocationToTextConverterTests
         [ UsedImplicitly ] public string Name { get ; } = name ;
 
         [ UsedImplicitly ] public Node ? Next { get ; set ; }
+    }
+
+    private sealed class PlainValue
+    {
+        public override string ToString ( )
+        {
+            return "plain-value" ;
+        }
+    }
+
+    private sealed class ThrowingEnumerable : IEnumerable
+    {
+        public IEnumerator GetEnumerator ( )
+        {
+            throw new InvalidOperationException ( "Enumeration failed" ) ;
+        }
     }
 }
