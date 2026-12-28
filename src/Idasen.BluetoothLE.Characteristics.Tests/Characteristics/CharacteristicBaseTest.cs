@@ -140,13 +140,8 @@ public class CharacteristicBaseTest
     [ TestMethod ]
     public async Task Refresh_WhenOverlapping_SerializesReadsAndKeepsLastCacheValue ( )
     {
-        var rawValues = new Dictionary < string , IEnumerable < byte > >
-        {
-            [ TestCharacteristicBase.RawValueKey ] = CharacteristicBase.RawArrayEmpty
-        } ;
         var refresher = new RawValueCacheRefresher ( Logger ,
-                                                     RawValueReader ,
-                                                     rawValues ) ;
+                                                     RawValueReader ) ;
         var firstReadStarted = new TaskCompletionSource ( TaskCreationOptions.RunContinuationsAsynchronously ) ;
         var secondReadStarted = new TaskCompletionSource ( TaskCreationOptions.RunContinuationsAsynchronously ) ;
         var firstReadResult = new TaskCompletionSource < (bool , byte [ ]) > ( TaskCreationOptions.RunContinuationsAsynchronously ) ;
@@ -178,9 +173,36 @@ public class CharacteristicBaseTest
         await Task.WhenAll ( firstRefresh ,
                              secondRefresh ) ;
 
-        rawValues [ TestCharacteristicBase.RawValueKey ]
-           .Should ( )
-           .BeEquivalentTo ( RawValue2 ) ;
+        refresher.RawValues [ TestCharacteristicBase.RawValueKey ]
+                 .Should ( )
+                 .BeEquivalentTo ( RawValue2 ) ;
+    }
+
+    [ TestMethod ]
+    public async Task RawValues_ReadDuringRefresh_ReturnsStableSnapshot ( )
+    {
+        using var sut = CreateSut ( ) ;
+        ServiceWrapper.Uuid.Returns ( sut.GattServiceUuid ) ;
+        await sut.Initialize < TestCharacteristicBase > ( ).Refresh ( ) ;
+
+        var readStarted = new TaskCompletionSource ( TaskCreationOptions.RunContinuationsAsynchronously ) ;
+        var readResult = new TaskCompletionSource < (bool , byte [ ]) > ( TaskCreationOptions.RunContinuationsAsynchronously ) ;
+        RawValueReader.TryReadValueAsync ( CharacteristicWrapper1 )
+                      .Returns ( _ =>
+                      {
+                          readStarted.TrySetResult ( ) ;
+                          return readResult.Task ;
+                      } ) ;
+
+        var refreshTask = sut.Refresh ( ) ;
+        await readStarted.Task ;
+
+        sut.RawValue.Should ( ).BeEmpty ( ) ;
+
+        readResult.SetResult ( ( true , RawValue2 ) ) ;
+        await refreshTask ;
+
+        sut.RawValue.Should ( ).BeEquivalentTo ( RawValue2 ) ;
     }
 
     [ TestMethod ]

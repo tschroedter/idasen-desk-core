@@ -1,3 +1,4 @@
+using System.Collections.Immutable ;
 using Idasen.BluetoothLE.Characteristics.Interfaces.Characteristics.Customs ;
 using Idasen.BluetoothLE.Characteristics.Interfaces.Common ;
 using Serilog ;
@@ -8,19 +9,19 @@ internal sealed class RawValueCacheRefresher
 {
     private readonly ILogger                                  _logger ;
     private readonly IRawValueReader                          _rawValueReader ;
-    private readonly Dictionary < string , IEnumerable < byte > > _rawValues ;
-    private readonly object                                     _refreshQueueGate = new ( ) ;
+    private readonly object _refreshQueueGate = new ( ) ;
 
+    private ImmutableDictionary < string , IEnumerable < byte > > _rawValues = ImmutableDictionary < string , IEnumerable < byte > >.Empty ;
     private Task _refreshTail = Task.CompletedTask ;
 
-    internal RawValueCacheRefresher ( ILogger                                  logger ,
-                                      IRawValueReader                          rawValueReader ,
-                                      Dictionary < string , IEnumerable < byte > > rawValues )
+    internal RawValueCacheRefresher ( ILogger         logger ,
+                                      IRawValueReader rawValueReader )
     {
         _logger         = logger ;
         _rawValueReader = rawValueReader ;
-        _rawValues      = rawValues ;
     }
+
+    internal IReadOnlyDictionary < string , IEnumerable < byte > > RawValues => Volatile.Read ( ref _rawValues ) ;
 
     internal async Task RefreshAsync ( IGattCharacteristicProvider characteristics ,
                                        IReadOnlyDictionary < string , Guid > mapping )
@@ -55,7 +56,7 @@ internal sealed class RawValueCacheRefresher
         var keys = characteristics.Characteristics.Keys.ToArray ( ) ;
 
         foreach ( var staleKey in _rawValues.Keys.Except ( keys ).ToArray ( ) )
-            _ = _rawValues.Remove ( staleKey ) ;
+            Publish ( _rawValues.Remove ( staleKey ) ) ;
 
         foreach ( var key in keys )
         {
@@ -72,13 +73,21 @@ internal sealed class RawValueCacheRefresher
                             key ,
                             characteristic.Uuid ) ;
 
-            _rawValues [ key ] = CharacteristicBase.RawArrayEmpty ;
+            Publish ( _rawValues.SetItem ( key ,
+                                           CharacteristicBase.RawArrayEmpty ) ) ;
 
             (bool success , byte [ ] value) result = await _rawValueReader.TryReadValueAsync ( characteristic ) ;
 
-            _rawValues [ key ] = result.success
-                                     ? result.value
-                                     : CharacteristicBase.RawArrayEmpty ;
+            Publish ( _rawValues.SetItem ( key ,
+                                           result.success
+                                               ? result.value
+                                               : CharacteristicBase.RawArrayEmpty ) ) ;
         }
+    }
+
+    private void Publish ( ImmutableDictionary < string , IEnumerable < byte > > rawValues )
+    {
+        Volatile.Write ( ref _rawValues ,
+                         rawValues ) ;
     }
 }

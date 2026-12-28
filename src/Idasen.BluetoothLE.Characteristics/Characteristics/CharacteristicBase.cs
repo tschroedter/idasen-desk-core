@@ -31,9 +31,6 @@ public abstract class CharacteristicBase
     private readonly GattServiceProviderResolver           _serviceProviderResolver ;
     private readonly RawValueCacheRefresher                _rawValueCacheRefresher ;
 
-    internal readonly Dictionary < string , IEnumerable < byte > >
-        RawValues = new( ) ;
-
     private bool _disposed ;
 
     internal IGattCharacteristicProvider ? Characteristics ;
@@ -71,8 +68,7 @@ public abstract class CharacteristicBase
         RawValueWriter          = valueHandler.RawValueWriter ;
         _toStringConverter      = toStringConverter ;
         _rawValueCacheRefresher = new RawValueCacheRefresher ( logger ,
-                                                               RawValueReader ,
-                                                               RawValues ) ;
+                                                               RawValueReader ) ;
         DescriptionToUuid  = descriptionToUuid ;
     }
 
@@ -86,6 +82,7 @@ public abstract class CharacteristicBase
     public abstract Guid GattServiceUuid { get ; }
 
     internal IDescriptionToUuid DescriptionToUuid { get ; }
+    internal IReadOnlyDictionary < string , IEnumerable < byte > > RawValues => _rawValueCacheRefresher.RawValues ;
 
     /// <summary>
     ///     Initializes this characteristic by locating the GATT service, creating the characteristic provider,
