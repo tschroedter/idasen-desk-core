@@ -558,10 +558,9 @@ public class CharacteristicBaseTest
         await sut.Initialize < TestCharacteristicBase > ( )
                  .Refresh ( ) ;
 
-        sut.TryWriteRawValue ( RawValue1 )
-           .Result
-           .Should ( )
-           .Be ( true ) ;
+        ( await sut.TryWriteRawValue ( RawValue1 ) )
+            .Should ( )
+            .Be ( true ) ;
     }
 
     [ TestMethod ]
@@ -579,10 +578,9 @@ public class CharacteristicBaseTest
         await sut.Initialize < TestCharacteristicBase > ( )
                  .Refresh ( ) ;
 
-        sut.TryWriteRawValue ( RawValue1 )
-           .Result
-           .Should ( )
-           .Be ( false ) ;
+        ( await sut.TryWriteRawValue ( RawValue1 ) )
+            .Should ( )
+            .Be ( false ) ;
     }
 
     [ TestMethod ]
@@ -598,10 +596,9 @@ public class CharacteristicBaseTest
         await sut.Initialize < TestCharacteristicBase > ( )
                  .Refresh ( ) ;
 
-        sut.TryWriteRawValue ( RawValue1 )
-           .Result
-           .Should ( )
-           .Be ( false ) ;
+        ( await sut.TryWriteRawValue ( RawValue1 ) )
+            .Should ( )
+            .Be ( false ) ;
     }
 
     [ TestMethod ]
