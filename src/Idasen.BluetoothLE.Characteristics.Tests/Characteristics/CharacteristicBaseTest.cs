@@ -626,7 +626,6 @@ public class CharacteristicBaseTest
     }
 
     [ TestMethod ]
-    [ Ignore ( "Existing Characteristic will always return a value" ) ]
     public async Task TryWriteRawValue_ForKnownCharacteristicsIsNull_ReturnsFalse ( )
     {
         Wrappers.Clear ( ) ;
@@ -642,14 +641,12 @@ public class CharacteristicBaseTest
         await sut.Initialize < TestCharacteristicBase > ( )
                  .Refresh ( ) ;
 
-        sut.TryWriteRawValue ( RawValue1 )
-           .Result
-           .Should ( )
-           .Be ( false ) ;
+        ( await sut.TryWriteRawValue ( RawValue1 ) )
+            .Should ( )
+            .Be ( false ) ;
     }
 
     [ TestMethod ]
-    [ Ignore ( "Existing Characteristic will always return a value" ) ]
     public async Task TryWriteRawValue_ForKnownCharacteristicsIsNull_LogsError ( )
     {
         Wrappers.Clear ( ) ;
@@ -657,7 +654,8 @@ public class CharacteristicBaseTest
         Wrappers.Add ( TestCharacteristicBase.RawValueKey ,
                        null! ) ;
 
-        using var sut = CreateSut ( ) ;
+        using var logger = new InMemoryLogger ( ) ;
+        using var sut    = CreateSutWithLogger ( logger ) ;
 
         ServiceWrapper.Uuid
                       .Returns ( sut.GattServiceUuid ) ;
@@ -667,9 +665,8 @@ public class CharacteristicBaseTest
 
         await sut.TryWriteRawValue ( RawValue1 ) ;
 
-        Logger.ReceivedWithAnyArgs ( )
-              .Error ( "Ignored test error {Key}" ,
-                       Arg.Any < string > ( ) ) ;
+        logger.Lines.Should ( )
+              .ContainMatch ( "*Characteristic*RawValueKey*null*" ) ;
     }
 
     [ TestMethod ]

@@ -249,10 +249,17 @@ public abstract class CharacteristicBase
         }
 
         if ( ! characteristics.Characteristics.TryGetValue ( key ,
-                                                             out var characteristic ) )
+                                                              out var characteristic ) )
         {
-            // Keep single-argument overload for unit test expectations
             Logger.Error ( "Unknown characteristic with key '{Key}'" ,
+                           key ) ;
+
+            return false ;
+        }
+
+        if ( characteristic == null )
+        {
+            Logger.Error ( "Characteristic with key '{Key}' is null" ,
                            key ) ;
 
             return false ;

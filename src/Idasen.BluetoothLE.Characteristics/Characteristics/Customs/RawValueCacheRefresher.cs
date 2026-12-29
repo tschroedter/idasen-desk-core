@@ -86,7 +86,8 @@ internal sealed class RawValueCacheRefresher
         foreach ( var key in keys )
         {
             if ( ! characteristics.Characteristics.TryGetValue ( key ,
-                                                                  out var characteristic ) )
+                                                                   out var characteristic ) ||
+                 characteristic == null )
             {
                 _logger.Warning ( "Failed to get value for key {Key}" ,
                                   key ) ;
