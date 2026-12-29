@@ -1,6 +1,7 @@
 using System.Reactive.Concurrency ;
 using System.Reactive.Linq ;
 using System.Reactive.Subjects ;
+using System.Runtime.CompilerServices ;
 using Windows.Devices.Bluetooth.GenericAttributeProfile ;
 using Autofac.Extras.DynamicProxy ;
 using Idasen.Aop.Aspects ;
@@ -8,6 +9,8 @@ using Idasen.BluetoothLE.Core.Interfaces.ServicesDiscovery ;
 using Idasen.BluetoothLE.Linak.Interfaces ;
 using Serilog ;
 using Serilog.Events ;
+
+[assembly : InternalsVisibleTo ( "Idasen.BluetoothLE.Linak.Tests" )]
 
 namespace Idasen.BluetoothLE.Linak ;
 
@@ -390,7 +393,7 @@ public class DeskConnector
         return true ;
     }
 
-    private async Task OnGattServicesRefreshed ( GattCommunicationStatus status )
+    internal async Task OnGattServicesRefreshed ( GattCommunicationStatus status )
     {
         try
         {

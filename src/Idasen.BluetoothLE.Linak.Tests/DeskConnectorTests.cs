@@ -1,6 +1,5 @@
 using System.Reactive.Concurrency ;
 using System.Reactive.Subjects ;
-using System.Reflection ;
 using Windows.Devices.Bluetooth.GenericAttributeProfile ;
 using FluentAssertions ;
 using Idasen.BluetoothLE.Characteristics.Interfaces.Characteristics ;
@@ -145,18 +144,10 @@ public sealed class DeskConnectorTests : IDisposable
                                    _errorManager ) ;
     }
 
-    private static async Task InvokeOnGattServicesRefreshedAsync ( DeskConnector           sut ,
-                                                                   GattCommunicationStatus status )
+    private static Task InvokeOnGattServicesRefreshedAsync ( DeskConnector           sut ,
+                                                              GattCommunicationStatus status )
     {
-        var method = typeof ( DeskConnector ).GetMethod ( "OnGattServicesRefreshed" ,
-                                                          BindingFlags.NonPublic | BindingFlags.Instance ) ;
-
-        method.Should ( ).NotBeNull ( ) ;
-
-        var task = ( Task )method.Invoke ( sut ,
-                                           [status] )! ;
-
-        await task.ConfigureAwait ( false ) ;
+        return sut.OnGattServicesRefreshed ( status ) ;
     }
 
     [ TestMethod ]
