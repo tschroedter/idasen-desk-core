@@ -4,6 +4,7 @@ using System.Reflection ;
 using FluentAssertions ;
 using Idasen.BluetoothLE.Linak.Control ;
 using Idasen.BluetoothLE.Linak.Interfaces ;
+using Idasen.TestLogger ;
 using NSubstitute ;
 using Serilog ;
 using Serilog.Core ;
@@ -368,11 +369,10 @@ public sealed class DeskMoverTests : IDisposable
     }
 
     [ TestMethod ]
-    [ Ignore ( "Logger verification incompatible with AOP interceptors after NuGet package updates" ) ]
     public void InactivityDetected_LogsError ( )
     {
         // Arrange
-        var       loggerMock        = Substitute.For < ILogger > ( ) ; // Use mock for this test
+        using var loggerMock        = new InMemoryLogger ( ) ;
         var       monitor           = Substitute.For < IDeskMovementMonitor > ( ) ;
         using var inactivitySubject = new Subject < string > ( ) ;
         var       initialProvider   = Substitute.For < IInitialHeightProvider > ( ) ;
@@ -393,8 +393,12 @@ public sealed class DeskMoverTests : IDisposable
         inactivitySubject.OnNext ( reason ) ;
 
         // Assert
-        loggerMock.Received ( 1 ).Error ( "Movement stopped due to inactivity: {Reason}" ,
-                                          reason ) ;
+        loggerMock.Contains ( "Movement stopped due to inactivity" )
+                  .Should ( )
+                  .BeTrue ( ) ;
+        loggerMock.Contains ( reason )
+                  .Should ( )
+                  .BeTrue ( ) ;
     }
 
     [ TestMethod ]
