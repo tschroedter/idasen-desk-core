@@ -290,6 +290,9 @@ public class DeskMover
                         StartMovingIntoDirection ) ;
 
         // Now allow movement
+        if ( StartMovingIntoDirection != Direction.None )
+            IsAllowedToMove = true ;
+
         _guard.StartGuarding ( _calculator.MoveIntoDirection ,
                                TargetHeight ,
                                CancellationToken.None ) ;

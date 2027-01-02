@@ -1,6 +1,5 @@
 using System.Reactive.Concurrency ;
 using System.Reactive.Subjects ;
-using System.Reflection ;
 using FluentAssertions ;
 using Idasen.BluetoothLE.Linak.Control ;
 using Idasen.BluetoothLE.Linak.Interfaces ;
@@ -15,6 +14,7 @@ namespace Idasen.BluetoothLE.Linak.Tests.Control ;
 public sealed class DeskMoverTests : IDisposable
 {
     private readonly Subject < uint >                      _finishedSubject              = new( ) ;
+    private readonly Subject < uint >                      _initialHeightSubject         = new( ) ;
     private readonly Subject < HeightSpeedDetails >        _heightAndSpeedChangedSubject = new( ) ;
     private          IStoppingHeightCalculator             _calculator                   = null! ;
     private          IDeskMoveEngine                       _engine                       = null! ;
@@ -33,6 +33,7 @@ public sealed class DeskMoverTests : IDisposable
     {
         ( _subjectFinished as IDisposable )?.Dispose ( ) ;
         _finishedSubject.Dispose ( ) ;
+        _initialHeightSubject.Dispose ( ) ;
         _heightAndSpeedChangedSubject.Dispose ( ) ;
     }
 
@@ -79,6 +80,19 @@ public sealed class DeskMoverTests : IDisposable
                                _subjectFinished ,
                                _locationHandler ,
                                _movementHandler ) ;
+    }
+
+    private void StartMovement ( DeskMover sut )
+    {
+        var initialProvider = Substitute.For < IInitialHeightProvider > ( ) ;
+        initialProvider.Finished.Returns ( _initialHeightSubject ) ;
+        _providerFactory.Create ( _executor ,
+                                  _heightAndSpeed ).Returns ( initialProvider ) ;
+        _calculator.MoveIntoDirection.Returns ( Direction.Up ) ;
+        sut.TargetHeight = 1000 ;
+        sut.Initialize ( ) ;
+        _initialHeightSubject.OnNext ( 500 ) ;
+        sut.IsAllowedToMove.Should ( ).BeTrue ( ) ;
     }
 
     [ TestCleanup ]
@@ -136,10 +150,8 @@ public sealed class DeskMoverTests : IDisposable
     {
         // Arrange
         using var sut = CreateSut ( ) ;
-
-        sut.GetType ( ).GetProperty ( "IsAllowedToMove" )!.SetValue ( sut ,
-                                                                      true ) ;
         _executor.Up ( ).Returns ( Task.FromResult ( true ) ) ;
+        StartMovement ( sut ) ;
 
         // Act
         var result = await sut.Up ( ) ;
@@ -154,8 +166,7 @@ public sealed class DeskMoverTests : IDisposable
     {
         // Arrange
         using var sut = CreateSut ( ) ;
-        sut.GetType ( ).GetProperty ( "IsAllowedToMove" )!.SetValue ( sut ,
-                                                                      false ) ;
+        sut.IsAllowedToMove.Should ( ).BeFalse ( ) ;
 
         // Act
         var result = await sut.Up ( ) ;
@@ -170,9 +181,8 @@ public sealed class DeskMoverTests : IDisposable
     {
         // Arrange
         using var sut = CreateSut ( ) ;
-        sut.GetType ( ).GetProperty ( "IsAllowedToMove" )!.SetValue ( sut ,
-                                                                      true ) ;
         _executor.Down ( ).Returns ( Task.FromResult ( true ) ) ;
+        StartMovement ( sut ) ;
 
         // Act
         var result = await sut.Down ( ) ;
@@ -187,8 +197,7 @@ public sealed class DeskMoverTests : IDisposable
     {
         // Arrange
         using var sut = CreateSut ( ) ;
-        sut.GetType ( ).GetProperty ( "IsAllowedToMove" )!.SetValue ( sut ,
-                                                                      false ) ;
+        sut.IsAllowedToMove.Should ( ).BeFalse ( ) ;
 
         // Act
         var result = await sut.Down ( ) ;
@@ -203,9 +212,8 @@ public sealed class DeskMoverTests : IDisposable
     {
         // Arrange
         using var sut = CreateSut ( ) ;
-        sut.GetType ( ).GetProperty ( "IsAllowedToMove" )!.SetValue ( sut ,
-                                                                      true ) ;
-        _calculator.MoveIntoDirection.Returns ( Direction.Up ) ;
+        StartMovement ( sut ) ;
+        _engine.ClearReceivedCalls ( ) ;
 
         // Act
         var result = await sut.StopMovement ( ) ;
@@ -227,9 +235,7 @@ public sealed class DeskMoverTests : IDisposable
         initialProvider.Finished.Returns ( _finishedSubject ) ;
         _heightAndSpeed.HeightAndSpeedChanged.Returns ( _heightAndSpeedChangedSubject ) ;
         using var sut = CreateSut ( ) ;
-        sut.GetType ( ).GetProperty ( "IsAllowedToMove" )!.SetValue ( sut ,
-                                                                      true ) ;
-        _calculator.MoveIntoDirection.Returns ( Direction.Up ) ;
+        StartMovement ( sut ) ;
 
         sut.Start ( ) ;
 
@@ -253,9 +259,8 @@ public sealed class DeskMoverTests : IDisposable
         _heightAndSpeed.HeightAndSpeedChanged.Returns ( _heightAndSpeedChangedSubject ) ;
 
         using var sut = CreateSut ( ) ;
-        sut.GetType ( ).GetProperty ( "IsAllowedToMove" )!.SetValue ( sut ,
-                                                                      true ) ;
-        _calculator.MoveIntoDirection.Returns ( Direction.Up ) ;
+        StartMovement ( sut ) ;
+        _engine.ClearReceivedCalls ( ) ;
 
         // Act
         await sut.StopMovement ( ) ;
@@ -296,9 +301,7 @@ public sealed class DeskMoverTests : IDisposable
     {
         // Arrange
         using var sut = CreateSut ( ) ;
-        sut.Initialize ( ) ; // Ensure subscriptions are set up
-        sut.GetType ( ).GetProperty ( "IsAllowedToMove" )!.SetValue ( sut ,
-                                                                      true ) ;
+        StartMovement ( sut ) ;
 
         var expectedHeight = 123u ;
         var speed          = 0 ;
@@ -356,9 +359,7 @@ public sealed class DeskMoverTests : IDisposable
         monitor.InactivityDetected.Returns ( inactivitySubject ) ;
 
         using var sut = CreateSut ( ) ;
-        sut.Initialize ( ) ;
-        sut.GetType ( ).GetProperty ( "IsAllowedToMove" )!.SetValue ( sut ,
-                                                                      true ) ;
+        StartMovement ( sut ) ;
 
         // Act - emit inactivity event
         inactivitySubject.OnNext ( "No height updates received" ) ;
@@ -402,7 +403,7 @@ public sealed class DeskMoverTests : IDisposable
     }
 
     [ TestMethod ]
-    public void StartAfterReceivingCurrentHeight_SetsCalculatorHeightAndSpeed ( )
+    public void InitialHeightReported_SetsCalculatorHeightAndInitialSpeed ( )
     {
         // Arrange
         var       monitor           = Substitute.For < IDeskMovementMonitor > ( ) ;
@@ -411,7 +412,7 @@ public sealed class DeskMoverTests : IDisposable
         _monitorFactory.Create ( _heightAndSpeed ).Returns ( monitor ) ;
         _providerFactory.Create ( _executor ,
                                   _heightAndSpeed ).Returns ( initialProvider ) ;
-        initialProvider!.Finished.Returns ( _finishedSubject ) ;
+        initialProvider!.Finished.Returns ( _initialHeightSubject ) ;
         _heightAndSpeed.HeightAndSpeedChanged.Returns ( _heightAndSpeedChangedSubject ) ;
         _guard.TargetHeightReached.Returns ( _finishedSubject ) ;
         monitor.InactivityDetected.Returns ( inactivitySubject ) ;
@@ -422,23 +423,17 @@ public sealed class DeskMoverTests : IDisposable
         sut.TargetHeight = 1000 ;
 
         var testHeight = 500u ;
-        var testSpeed  = 42 ;
 
-        // Act - simulate initial height callback with specific height and speed
-        var method = sut.GetType ( )
-                        .GetMethod ( "StartAfterReceivingCurrentHeight" ,
-                                     BindingFlags.NonPublic |
-                                     BindingFlags.Instance ) ;
-        method?.Invoke ( sut ,
-                         [testHeight , testSpeed] ) ;
+        // Act - simulate the provider reporting the initial height
+        _initialHeightSubject.OnNext ( testHeight ) ;
 
-        // Assert - verify calculator received the height and speed parameters
+        // Assert - the provider reports height; the initial speed is not available yet
         _calculator.Received ( 1 ).Height = testHeight ;
-        _calculator.Received ( 1 ).Speed  = testSpeed ;
+        _calculator.Received ( 1 ).Speed  = 0 ;
     }
 
     [ TestMethod ]
-    public void StartAfterReceivingCurrentHeight_CallsMonitorStart ( )
+    public void InitialHeightReported_StartsMonitor ( )
     {
         // Arrange
         var       monitor           = Substitute.For < IDeskMovementMonitor > ( ) ;
@@ -447,7 +442,7 @@ public sealed class DeskMoverTests : IDisposable
         _monitorFactory.Create ( _heightAndSpeed ).Returns ( monitor ) ;
         _providerFactory.Create ( _executor ,
                                   _heightAndSpeed ).Returns ( initialProvider ) ;
-        initialProvider!.Finished.Returns ( _finishedSubject ) ;
+        initialProvider!.Finished.Returns ( _initialHeightSubject ) ;
         _heightAndSpeed.HeightAndSpeedChanged.Returns ( _heightAndSpeedChangedSubject ) ;
         _guard.TargetHeightReached.Returns ( _finishedSubject ) ;
         monitor.InactivityDetected.Returns ( inactivitySubject ) ;
@@ -457,20 +452,15 @@ public sealed class DeskMoverTests : IDisposable
         sut.Initialize ( ) ;
         sut.TargetHeight = 1000 ; // Set a non-zero target
 
-        // Act - simulate initial height callback
-        var method = sut.GetType ( )
-                        .GetMethod ( "StartAfterReceivingCurrentHeight" ,
-                                     BindingFlags.NonPublic |
-                                     BindingFlags.Instance ) ;
-        method?.Invoke ( sut ,
-                         [500u , 0] ) ;
+        // Act - report the initial height through the provider
+        _initialHeightSubject.OnNext ( 500u ) ;
 
         // Assert
         monitor.Received ( 1 ).Start ( ) ;
     }
 
     [ TestMethod ]
-    public void StartAfterReceivingCurrentHeight_StartsMonitorBeforeStartingEngine ( )
+    public void InitialHeightReported_StartsMonitorBeforeEngine ( )
     {
         // Arrange
         var       monitor           = Substitute.For < IDeskMovementMonitor > ( ) ;
@@ -481,7 +471,7 @@ public sealed class DeskMoverTests : IDisposable
         _monitorFactory.Create ( _heightAndSpeed ).Returns ( monitor ) ;
         _providerFactory.Create ( _executor ,
                                   _heightAndSpeed ).Returns ( initialProvider ) ;
-        initialProvider!.Finished.Returns ( _finishedSubject ) ;
+        initialProvider!.Finished.Returns ( _initialHeightSubject ) ;
         _heightAndSpeed.HeightAndSpeedChanged.Returns ( _heightAndSpeedChangedSubject ) ;
         _guard.TargetHeightReached.Returns ( _finishedSubject ) ;
         monitor.InactivityDetected.Returns ( inactivitySubject ) ;
@@ -498,12 +488,7 @@ public sealed class DeskMoverTests : IDisposable
         sut.TargetHeight = 1000 ;
 
         // Act
-        var method = sut.GetType ( )
-                        .GetMethod ( "StartAfterReceivingCurrentHeight" ,
-                                     BindingFlags.NonPublic |
-                                     BindingFlags.Instance ) ;
-        method?.Invoke ( sut ,
-                         [500u , 0] ) ;
+        _initialHeightSubject.OnNext ( 500u ) ;
 
         // Assert
         callOrder.Should ( ).HaveCount ( 2 ) ;
@@ -514,7 +499,7 @@ public sealed class DeskMoverTests : IDisposable
     }
 
     [ TestMethod ]
-    public void StartAfterReceivingCurrentHeight_WhenTargetHeightIsZero_DoesNotStartMonitor ( )
+    public void InitialHeightReported_WhenTargetIsZero_DoesNotStartMonitor ( )
     {
         // Arrange
         var       monitor           = Substitute.For < IDeskMovementMonitor > ( ) ;
@@ -523,7 +508,7 @@ public sealed class DeskMoverTests : IDisposable
         _monitorFactory.Create ( _heightAndSpeed ).Returns ( monitor ) ;
         _providerFactory.Create ( _executor ,
                                   _heightAndSpeed ).Returns ( initialProvider ) ;
-        initialProvider!.Finished.Returns ( _finishedSubject ) ;
+        initialProvider!.Finished.Returns ( _initialHeightSubject ) ;
         _heightAndSpeed.HeightAndSpeedChanged.Returns ( _heightAndSpeedChangedSubject ) ;
         _guard.TargetHeightReached.Returns ( _finishedSubject ) ;
         monitor.InactivityDetected.Returns ( inactivitySubject ) ;
@@ -533,20 +518,15 @@ public sealed class DeskMoverTests : IDisposable
         sut.Initialize ( ) ;
         sut.TargetHeight = 0 ; // Zero target should prevent movement
 
-        // Act - simulate initial height callback with zero target
-        var method = sut.GetType ( )
-                        .GetMethod ( "StartAfterReceivingCurrentHeight" ,
-                                     BindingFlags.NonPublic |
-                                     BindingFlags.Instance ) ;
-        method?.Invoke ( sut ,
-                         [500u , 0] ) ;
+        // Act - report initial height with a zero target
+        _initialHeightSubject.OnNext ( 500u ) ;
 
         // Assert - monitor.Start should not be called when TargetHeight is 0
         monitor.DidNotReceive ( ).Start ( ) ;
     }
 
     [ TestMethod ]
-    public void StartAfterReceivingCurrentHeight_CallsMonitorStartOnEachMovementCycle ( )
+    public void InitialHeightReported_StartsMonitorForEachMovementCycle ( )
     {
         // Arrange
         var       monitor           = Substitute.For < IDeskMovementMonitor > ( ) ;
@@ -555,7 +535,7 @@ public sealed class DeskMoverTests : IDisposable
         _monitorFactory.Create ( _heightAndSpeed ).Returns ( monitor ) ;
         _providerFactory.Create ( _executor ,
                                   _heightAndSpeed ).Returns ( initialProvider ) ;
-        initialProvider!.Finished.Returns ( _finishedSubject ) ;
+        initialProvider!.Finished.Returns ( _initialHeightSubject ) ;
         _heightAndSpeed.HeightAndSpeedChanged.Returns ( _heightAndSpeedChangedSubject ) ;
         _guard.TargetHeightReached.Returns ( _finishedSubject ) ;
         monitor.InactivityDetected.Returns ( inactivitySubject ) ;
@@ -565,25 +545,17 @@ public sealed class DeskMoverTests : IDisposable
         sut.Initialize ( ) ;
         sut.TargetHeight = 1000 ;
 
-        var method = sut.GetType ( )
-                        .GetMethod ( "StartAfterReceivingCurrentHeight" ,
-                                     BindingFlags.NonPublic |
-                                     BindingFlags.Instance ) ;
-
-        // Act - simulate multiple movement cycles with different heights and speeds
-        method?.Invoke ( sut ,
-                         [500u , 10] ) ;
-        method?.Invoke ( sut ,
-                         [700u , 15] ) ;
-        method?.Invoke ( sut ,
-                         [900u , 20] ) ;
+        // Act - report each initial height through the provider
+        _initialHeightSubject.OnNext ( 500u ) ;
+        _initialHeightSubject.OnNext ( 700u ) ;
+        _initialHeightSubject.OnNext ( 900u ) ;
 
         // Assert
         monitor.Received ( 3 ).Start ( ) ;
     }
 
     [ TestMethod ]
-    public void StartAfterReceivingCurrentHeight_SetsCalculatorTargetHeight ( )
+    public void InitialHeightReported_SetsCalculatorTargetHeight ( )
     {
         // Arrange
         var       monitor           = Substitute.For < IDeskMovementMonitor > ( ) ;
@@ -592,7 +564,7 @@ public sealed class DeskMoverTests : IDisposable
         _monitorFactory.Create ( _heightAndSpeed ).Returns ( monitor ) ;
         _providerFactory.Create ( _executor ,
                                   _heightAndSpeed ).Returns ( initialProvider ) ;
-        initialProvider!.Finished.Returns ( _finishedSubject ) ;
+        initialProvider!.Finished.Returns ( _initialHeightSubject ) ;
         _heightAndSpeed.HeightAndSpeedChanged.Returns ( _heightAndSpeedChangedSubject ) ;
         _guard.TargetHeightReached.Returns ( _finishedSubject ) ;
         monitor.InactivityDetected.Returns ( inactivitySubject ) ;
@@ -604,19 +576,14 @@ public sealed class DeskMoverTests : IDisposable
         sut.TargetHeight = expectedTargetHeight ;
 
         // Act
-        var method = sut.GetType ( )
-                        .GetMethod ( "StartAfterReceivingCurrentHeight" ,
-                                     BindingFlags.NonPublic |
-                                     BindingFlags.Instance ) ;
-        method?.Invoke ( sut ,
-                         [500u , 0] ) ;
+        _initialHeightSubject.OnNext ( 500u ) ;
 
         // Assert
         _calculator.Received ( 1 ).TargetHeight = expectedTargetHeight ;
     }
 
     [ TestMethod ]
-    public void StartAfterReceivingCurrentHeight_CallsGuardStartGuarding ( )
+    public void InitialHeightReported_StartsGuard ( )
     {
         // Arrange
         var       monitor           = Substitute.For < IDeskMovementMonitor > ( ) ;
@@ -625,7 +592,7 @@ public sealed class DeskMoverTests : IDisposable
         _monitorFactory.Create ( _heightAndSpeed ).Returns ( monitor ) ;
         _providerFactory.Create ( _executor ,
                                   _heightAndSpeed ).Returns ( initialProvider ) ;
-        initialProvider!.Finished.Returns ( _finishedSubject ) ;
+        initialProvider!.Finished.Returns ( _initialHeightSubject ) ;
         _heightAndSpeed.HeightAndSpeedChanged.Returns ( _heightAndSpeedChangedSubject ) ;
         _guard.TargetHeightReached.Returns ( _finishedSubject ) ;
         monitor.InactivityDetected.Returns ( inactivitySubject ) ;
@@ -637,12 +604,7 @@ public sealed class DeskMoverTests : IDisposable
         sut.TargetHeight = targetHeight ;
 
         // Act
-        var method = sut.GetType ( )
-                        .GetMethod ( "StartAfterReceivingCurrentHeight" ,
-                                     BindingFlags.NonPublic |
-                                     BindingFlags.Instance ) ;
-        method?.Invoke ( sut ,
-                         [500u , 0] ) ;
+        _initialHeightSubject.OnNext ( 500u ) ;
 
         // Assert
         _guard.Received ( 1 ).StartGuarding ( Direction.Up ,
@@ -651,7 +613,7 @@ public sealed class DeskMoverTests : IDisposable
     }
 
     [ TestMethod ]
-    public void StartAfterReceivingCurrentHeight_CallsEngineStartMoveAsync ( )
+    public void InitialHeightReported_StartsEngine ( )
     {
         // Arrange
         var       monitor           = Substitute.For < IDeskMovementMonitor > ( ) ;
@@ -660,7 +622,7 @@ public sealed class DeskMoverTests : IDisposable
         _monitorFactory.Create ( _heightAndSpeed ).Returns ( monitor ) ;
         _providerFactory.Create ( _executor ,
                                   _heightAndSpeed ).Returns ( initialProvider ) ;
-        initialProvider!.Finished.Returns ( _finishedSubject ) ;
+        initialProvider!.Finished.Returns ( _initialHeightSubject ) ;
         _heightAndSpeed.HeightAndSpeedChanged.Returns ( _heightAndSpeedChangedSubject ) ;
         _guard.TargetHeightReached.Returns ( _finishedSubject ) ;
         monitor.InactivityDetected.Returns ( inactivitySubject ) ;
@@ -671,12 +633,7 @@ public sealed class DeskMoverTests : IDisposable
         sut.TargetHeight = 1000 ;
 
         // Act
-        var method = sut.GetType ( )
-                        .GetMethod ( "StartAfterReceivingCurrentHeight" ,
-                                     BindingFlags.NonPublic |
-                                     BindingFlags.Instance ) ;
-        method?.Invoke ( sut ,
-                         [500u , 0] ) ;
+        _initialHeightSubject.OnNext ( 500u ) ;
 
         // Assert
         _engine.Received ( 1 ).StartMoveAsync ( Direction.Up ,
@@ -684,7 +641,7 @@ public sealed class DeskMoverTests : IDisposable
     }
 
     [ TestMethod ]
-    public void StartAfterReceivingCurrentHeight_WhenDirectionIsNone_DoesNotCallEngineStartMoveAsync ( )
+    public void InitialHeightReported_WhenDirectionIsNone_DoesNotStartEngine ( )
     {
         // Arrange
         var       monitor           = Substitute.For < IDeskMovementMonitor > ( ) ;
@@ -693,7 +650,7 @@ public sealed class DeskMoverTests : IDisposable
         _monitorFactory.Create ( _heightAndSpeed ).Returns ( monitor ) ;
         _providerFactory.Create ( _executor ,
                                   _heightAndSpeed ).Returns ( initialProvider ) ;
-        initialProvider!.Finished.Returns ( _finishedSubject ) ;
+        initialProvider!.Finished.Returns ( _initialHeightSubject ) ;
         _heightAndSpeed.HeightAndSpeedChanged.Returns ( _heightAndSpeedChangedSubject ) ;
         _guard.TargetHeightReached.Returns ( _finishedSubject ) ;
         monitor.InactivityDetected.Returns ( inactivitySubject ) ;
@@ -704,12 +661,7 @@ public sealed class DeskMoverTests : IDisposable
         sut.TargetHeight = 1000 ;
 
         // Act
-        var method = sut.GetType ( )
-                        .GetMethod ( "StartAfterReceivingCurrentHeight" ,
-                                     BindingFlags.NonPublic |
-                                     BindingFlags.Instance ) ;
-        method?.Invoke ( sut ,
-                         [1000u , 0] ) ; // Already at target
+        _initialHeightSubject.OnNext ( 1000u ) ; // Already at target
 
         // Assert
         _engine.DidNotReceive ( ).StartMoveAsync ( Arg.Any < Direction > ( ) ,
@@ -717,7 +669,7 @@ public sealed class DeskMoverTests : IDisposable
     }
 
     [ TestMethod ]
-    public void StartAfterReceivingCurrentHeight_WhenDirectionIsNone_DoesNotCallMonitorStart ( )
+    public void InitialHeightReported_WhenDirectionIsNone_DoesNotStartMonitor ( )
     {
         // Arrange
         var       monitor           = Substitute.For < IDeskMovementMonitor > ( ) ;
@@ -726,7 +678,7 @@ public sealed class DeskMoverTests : IDisposable
         _monitorFactory.Create ( _heightAndSpeed ).Returns ( monitor ) ;
         _providerFactory.Create ( _executor ,
                                   _heightAndSpeed ).Returns ( initialProvider ) ;
-        initialProvider!.Finished.Returns ( _finishedSubject ) ;
+        initialProvider!.Finished.Returns ( _initialHeightSubject ) ;
         _heightAndSpeed.HeightAndSpeedChanged.Returns ( _heightAndSpeedChangedSubject ) ;
         _guard.TargetHeightReached.Returns ( _finishedSubject ) ;
         monitor.InactivityDetected.Returns ( inactivitySubject ) ;
@@ -737,12 +689,7 @@ public sealed class DeskMoverTests : IDisposable
         sut.TargetHeight = 1000 ;
 
         // Act
-        var method = sut.GetType ( )
-                        .GetMethod ( "StartAfterReceivingCurrentHeight" ,
-                                     BindingFlags.NonPublic |
-                                     BindingFlags.Instance ) ;
-        method?.Invoke ( sut ,
-                         [1000u , 0] ) ; // Already at target
+        _initialHeightSubject.OnNext ( 1000u ) ; // Already at target
 
         // Assert
         monitor.DidNotReceive ( ).Start ( ) ;
@@ -765,9 +712,7 @@ public sealed class DeskMoverTests : IDisposable
         monitor.InactivityDetected.Returns ( inactivitySubject ) ;
 
         using var sut = CreateSut ( ) ;
-        sut.Initialize ( ) ;
-        sut.GetType ( ).GetProperty ( "IsAllowedToMove" )!.SetValue ( sut ,
-                                                                      true ) ;
+        StartMovement ( sut ) ;
 
         // Act
         await sut.StopMovement ( ) ;
@@ -801,9 +746,7 @@ public sealed class DeskMoverTests : IDisposable
         _subjectFinished.Subscribe ( _ => callOrder.Add ( "FinishedEmitted" ) ) ;
 
         using var sut = CreateSut ( ) ;
-        sut.Initialize ( ) ;
-        sut.GetType ( ).GetProperty ( "IsAllowedToMove" )!.SetValue ( sut ,
-                                                                      true ) ;
+        StartMovement ( sut ) ;
 
         // Act
         await sut.StopMovement ( ) ;
@@ -834,9 +777,7 @@ public sealed class DeskMoverTests : IDisposable
         monitor.InactivityDetected.Returns ( inactivitySubject ) ;
 
         using var sut = CreateSut ( ) ;
-        sut.Initialize ( ) ;
-        sut.GetType ( ).GetProperty ( "IsAllowedToMove" )!.SetValue ( sut ,
-                                                                      true ) ;
+        StartMovement ( sut ) ;
 
         // Act - stop twice
         await sut.StopMovement ( ) ;
@@ -864,9 +805,7 @@ public sealed class DeskMoverTests : IDisposable
         monitor.InactivityDetected.Returns ( inactivitySubject ) ;
 
         using var sut = CreateSut ( ) ;
-        sut.Initialize ( ) ;
-        sut.GetType ( ).GetProperty ( "IsAllowedToMove" )!.SetValue ( sut ,
-                                                                      true ) ;
+        StartMovement ( sut ) ;
 
         // Act - emit inactivity event
         inactivitySubject.OnNext ( "No height updates received" ) ;
@@ -893,9 +832,7 @@ public sealed class DeskMoverTests : IDisposable
         monitor.InactivityDetected.Returns ( inactivitySubject ) ;
 
         using var sut = CreateSut ( ) ;
-        sut.Initialize ( ) ;
-        sut.GetType ( ).GetProperty ( "IsAllowedToMove" )!.SetValue ( sut ,
-                                                                      true ) ;
+        StartMovement ( sut ) ;
 
         // Act - emit target height reached event
         targetHeightSubject.OnNext ( 1000u ) ;
@@ -928,9 +865,7 @@ public sealed class DeskMoverTests : IDisposable
                .Do ( _ => callOrder.Add ( "EngineStop" ) ) ;
 
         using var sut = CreateSut ( ) ;
-        sut.Initialize ( ) ;
-        sut.GetType ( ).GetProperty ( "IsAllowedToMove" )!.SetValue ( sut ,
-                                                                      true ) ;
+        StartMovement ( sut ) ;
 
         // Act
         targetHeightSubject.OnNext ( 1000u ) ;
@@ -967,9 +902,7 @@ public sealed class DeskMoverTests : IDisposable
                .Do ( _ => callOrder.Add ( "EngineStop" ) ) ;
 
         using var sut = CreateSut ( ) ;
-        sut.Initialize ( ) ;
-        sut.GetType ( ).GetProperty ( "IsAllowedToMove" )!.SetValue ( sut ,
-                                                                      true ) ;
+        StartMovement ( sut ) ;
 
         // Act
         inactivitySubject.OnNext ( reason ) ;
@@ -1040,9 +973,7 @@ public sealed class DeskMoverTests : IDisposable
         _subjectFinished.Subscribe ( _ => finishedEmitted ++ ) ;
 
         using var sut = CreateSut ( ) ;
-        sut.Initialize ( ) ;
-        sut.GetType ( ).GetProperty ( "IsAllowedToMove" )!.SetValue ( sut ,
-                                                                      true ) ;
+        StartMovement ( sut ) ;
 
         // Act - first stop should emit finished
         await sut.StopMovement ( ) ;
@@ -1076,9 +1007,7 @@ public sealed class DeskMoverTests : IDisposable
         monitor.InactivityDetected.Returns ( inactivitySubject ) ;
 
         using var sut = CreateSut ( ) ;
-        sut.Initialize ( ) ;
-        sut.GetType ( ).GetProperty ( "IsAllowedToMove" )!.SetValue ( sut ,
-                                                                      true ) ;
+        StartMovement ( sut ) ;
 
         // Act - simulate inactivity detected
         inactivitySubject.OnNext ( "No height updates received for timeout period" ) ;
@@ -1110,9 +1039,7 @@ public sealed class DeskMoverTests : IDisposable
                .Do ( _ => engineStopCalled = true ) ;
 
         using var sut = CreateSut ( ) ;
-        sut.Initialize ( ) ;
-        sut.GetType ( ).GetProperty ( "IsAllowedToMove" )!.SetValue ( sut ,
-                                                                      false ) ;
+        sut.IsAllowedToMove.Should ( ).BeFalse ( ) ;
 
         // Act - call StopMovement when already stopped
         await sut.StopMovement ( ) ;
@@ -1139,9 +1066,7 @@ public sealed class DeskMoverTests : IDisposable
         monitor.InactivityDetected.Returns ( inactivitySubject ) ;
 
         using var sut = CreateSut ( ) ;
-        sut.Initialize ( ) ;
-        sut.GetType ( ).GetProperty ( "IsAllowedToMove" )!.SetValue ( sut ,
-                                                                      true ) ;
+        StartMovement ( sut ) ;
 
         // Act - call StopMovement three times
         await sut.StopMovement ( ) ;
@@ -1177,9 +1102,7 @@ public sealed class DeskMoverTests : IDisposable
                .Do ( _ => callOrder.Add ( "Engine" ) ) ;
 
         using var sut = CreateSut ( ) ;
-        sut.Initialize ( ) ;
-        sut.GetType ( ).GetProperty ( "IsAllowedToMove" )!.SetValue ( sut ,
-                                                                      true ) ;
+        StartMovement ( sut ) ;
 
         // Act
         await sut.StopMovement ( ) ;
