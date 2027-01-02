@@ -20,7 +20,7 @@ internal static class Program
     ///     Test Application
     /// </summary>
     [ UsedImplicitly ]
-    private static async Task Main ( )
+    private static async Task < int > Main ( )
     {
         using var tokenSource = new CancellationTokenSource ( TimeSpan.FromSeconds ( 60 ) ) ;
         var       token       = tokenSource.Token ;
@@ -29,12 +29,13 @@ internal static class Program
                                                   .AddJsonFile ( "appsettings.json" ) ;
 
         IContainer ? container = null ;
+        ILogger ?   logger    = null ;
 
         try
         {
             container = ContainerProvider.Create ( builder.Build ( ) ) ;
 
-            var logger   = container.Resolve < ILogger > ( ) ;
+            logger   = container.Resolve < ILogger > ( ) ;
             var provider = container.Resolve < IDeskProvider > ( ) ;
 
             provider.Initialize ( DefaultDeviceName ,
@@ -52,17 +53,29 @@ internal static class Program
                                    desk.ConnectionStatus);
             }
             else
+            {
                 logger.Error ( "Failed to detect desk" ) ;
+
+                return 1 ;
+            }
 
             if ( isSuccess && ! IsInputRedirected )
             {
                 WriteLine ( "Press Enter to exit." ) ;
                 ReadLine ( ) ;
             }
+
+            return 0 ;
         }
         catch ( Exception ex )
         {
-            WriteLine ( ex ) ;
+            if ( logger is null )
+                WriteLine ( ex ) ;
+            else
+                logger.Error ( ex ,
+                               "Console application failed" ) ;
+
+            return 1 ;
         }
         finally
         {
