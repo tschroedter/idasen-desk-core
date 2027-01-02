@@ -176,6 +176,7 @@ public class DeskProvider
             _deskDetected?.Dispose ( ) ;
             _deskDetected = null ;
             _detector.Dispose ( ) ;
+            DeskDetectedEvent.Dispose ( ) ;
         }
 
         _disposed = true ;

@@ -143,6 +143,18 @@ public class DeskProviderTests
     }
 
     [ TestMethod ]
+    public void Dispose_ForInvoked_ClosesDeskDetectedEvent ( )
+    {
+        var sut = CreateSut ( ) ;
+
+        sut.Dispose ( ) ;
+
+        sut.DeskDetectedEvent.SafeWaitHandle.IsClosed
+           .Should ( )
+           .BeTrue ( ) ;
+    }
+
+    [ TestMethod ]
     public void StopDetecting_ForInvoked_DisposesDeskDetector ( )
     {
         var       detector      = Substitute.For < IDeskDetector > ( ) ;
