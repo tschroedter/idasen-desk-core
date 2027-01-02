@@ -25,7 +25,7 @@ internal static class Program
         using var tokenSource = new CancellationTokenSource ( TimeSpan.FromSeconds ( 60 ) ) ;
         var       token       = tokenSource.Token ;
 
-        var builder = new ConfigurationBuilder ( ).SetBasePath ( Directory.GetCurrentDirectory ( ) )
+        var builder = new ConfigurationBuilder ( ).SetBasePath ( AppContext.BaseDirectory )
                                                   .AddJsonFile ( "appsettings.json" ) ;
 
         IContainer ? container = null ;
