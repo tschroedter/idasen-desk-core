@@ -170,13 +170,10 @@ public static class LoggerProvider
     {
         lock ( Sync )
         {
-            if ( _logger == null )
-                return ;
-
-            _logger.Dispose ( ) ;
+            _logger?.Dispose ( ) ;
             _logger = null ;
 
-            // If Log.Logger has been used elsewhere, flush it as well
+            // Flush the current global logger even when it was created outside this provider.
             Log.CloseAndFlush ( ) ;
 
             // Turn off Serilog self-log
