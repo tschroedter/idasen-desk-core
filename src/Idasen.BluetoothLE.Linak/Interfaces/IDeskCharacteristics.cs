@@ -45,7 +45,7 @@ public interface IDeskCharacteristics
     ///     indexed by <see cref="DeskCharacteristicKey" />.
     /// </summary>
     /// <remarks>
-    ///     The dictionary is populated during <see cref="Initialize" /> and via
+    ///     Each access returns a snapshot populated during <see cref="Initialize" /> and via
     ///     <see cref="WithCharacteristics(DeskCharacteristicKey, ICharacteristicBase)" />.
     ///     For strongly-typed access, prefer the dedicated properties:
     ///     <see cref="GenericAccess" />, <see cref="GenericAttributeService" />,

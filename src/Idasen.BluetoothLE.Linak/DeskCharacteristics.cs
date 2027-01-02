@@ -14,9 +14,13 @@ public class DeskCharacteristics
     : IDeskCharacteristics
 {
     private readonly Dictionary < DeskCharacteristicKey , ICharacteristicBase > _available = new( ) ;
+    private readonly List < ICharacteristicBase >                               _retiredDuringRefresh = new( ) ;
+    private readonly object                                                      _sync = new( ) ;
 
     private readonly IDeskCharacteristicsCreator _creator ;
     private readonly ILogger                     _logger ;
+
+    private int _activeRefreshes ;
 
     public DeskCharacteristics ( ILogger                     logger ,
                                  IDeskCharacteristicsCreator creator )
@@ -29,13 +33,49 @@ public class DeskCharacteristics
     }
 
     /// <inheritdoc />
-    public IReadOnlyDictionary < DeskCharacteristicKey , ICharacteristicBase > Characteristics => _available ;
+    public IReadOnlyDictionary < DeskCharacteristicKey , ICharacteristicBase > Characteristics
+    {
+        get
+        {
+            lock ( _sync )
+                return new Dictionary < DeskCharacteristicKey , ICharacteristicBase > ( _available ) ;
+        }
+    }
 
     /// <inheritdoc />
     public async Task Refresh ( )
     {
-        foreach ( var characteristicBase in _available.Values )
-            await characteristicBase.Refresh ( ).ConfigureAwait ( false ) ;
+        ICharacteristicBase[] snapshot ;
+
+        lock ( _sync )
+        {
+            snapshot = _available.Values.ToArray ( ) ;
+            _activeRefreshes++ ;
+        }
+
+        try
+        {
+            foreach ( var characteristicBase in snapshot )
+                await characteristicBase.Refresh ( ).ConfigureAwait ( false ) ;
+        }
+        finally
+        {
+            ICharacteristicBase[] retired ;
+
+            lock ( _sync )
+            {
+                _activeRefreshes-- ;
+                retired = _activeRefreshes == 0
+                              ? _retiredDuringRefresh.ToArray ( )
+                              : [] ;
+
+                if ( retired.Length > 0 )
+                    _retiredDuringRefresh.Clear ( ) ;
+            }
+
+            foreach ( var characteristicBase in retired )
+                characteristicBase.Dispose ( ) ;
+        }
     }
 
     /// <inheritdoc />
@@ -50,25 +90,24 @@ public class DeskCharacteristics
     }
 
     /// <inheritdoc />
-    public IGenericAccess GenericAccess => _available.As < IGenericAccess > ( DeskCharacteristicKey.GenericAccess ) ;
+    public IGenericAccess GenericAccess => GetCharacteristic < IGenericAccess > ( DeskCharacteristicKey.GenericAccess ) ;
 
     /// <inheritdoc />
     public IGenericAttributeService GenericAttributeService =>
-        _available.As < IGenericAttributeService > ( DeskCharacteristicKey.GenericAttribute ) ;
+        GetCharacteristic < IGenericAttributeService > ( DeskCharacteristicKey.GenericAttribute ) ;
 
     /// <inheritdoc />
-    public IReferenceInput ReferenceInput =>
-        _available.As < IReferenceInput > ( DeskCharacteristicKey.ReferenceInput ) ;
+    public IReferenceInput ReferenceInput => GetCharacteristic < IReferenceInput > ( DeskCharacteristicKey.ReferenceInput ) ;
 
     /// <inheritdoc />
     public IReferenceOutput ReferenceOutput =>
-        _available.As < IReferenceOutput > ( DeskCharacteristicKey.ReferenceOutput ) ;
+        GetCharacteristic < IReferenceOutput > ( DeskCharacteristicKey.ReferenceOutput ) ;
 
     /// <inheritdoc />
-    public IDpg Dpg => _available.As < IDpg > ( DeskCharacteristicKey.Dpg ) ;
+    public IDpg Dpg => GetCharacteristic < IDpg > ( DeskCharacteristicKey.Dpg ) ;
 
     /// <inheritdoc />
-    public IControl Control => _available.As < IControl > ( DeskCharacteristicKey.Control ) ;
+    public IControl Control => GetCharacteristic < IControl > ( DeskCharacteristicKey.Control ) ;
 
     /// <inheritdoc />
     public IDeskCharacteristics WithCharacteristics ( DeskCharacteristicKey key ,
@@ -78,11 +117,25 @@ public class DeskCharacteristics
 
         characteristic.Initialize < ICharacteristicBase > ( ) ;
 
-        if ( _available.TryGetValue ( key ,
-                                      out var oldCharacteristic ) )
-            oldCharacteristic.Dispose ( ) ;
+        ICharacteristicBase? oldCharacteristic = null ;
+        var disposeOldCharacteristic = false ;
 
-        _available [ key ] = characteristic ;
+        lock ( _sync )
+        {
+            if ( _available.TryGetValue ( key ,
+                                          out oldCharacteristic ) )
+            {
+                if ( _activeRefreshes > 0 )
+                    _retiredDuringRefresh.Add ( oldCharacteristic ) ;
+                else
+                    disposeOldCharacteristic = true ;
+            }
+
+            _available [ key ] = characteristic ;
+        }
+
+        if ( disposeOldCharacteristic )
+            oldCharacteristic!.Dispose ( ) ;
 
         _logger.Debug ( "Added characteristic {Characteristic} for key {Key}" ,
                         characteristic ,
@@ -106,5 +159,11 @@ public class DeskCharacteristics
         builder.AppendLine ( Control.ToString ( ) ) ;
 
         return builder.ToString ( ) ;
+    }
+
+    private T GetCharacteristic < T > ( DeskCharacteristicKey key )
+    {
+        lock ( _sync )
+            return _available.As < T > ( key ) ;
     }
 }

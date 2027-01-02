@@ -36,6 +36,50 @@ public class DeskCharacteristicsTests
     }
 
     [ TestMethod ]
+    public async Task Refresh_ForCharacteristicReplacedDuringRefresh_DefersDisposal ( )
+    {
+        var refreshStarted = new TaskCompletionSource < bool > ( TaskCreationOptions.RunContinuationsAsynchronously ) ;
+        var finishRefresh  = new TaskCompletionSource < bool > ( TaskCreationOptions.RunContinuationsAsynchronously ) ;
+        var oldCharacteristic = Substitute.For < IGenericAccess > ( ) ;
+        var newCharacteristic = Substitute.For < IGenericAccess > ( ) ;
+        var sut               = CreateSut ( ) ;
+
+        oldCharacteristic.Refresh ( )
+                         .Returns ( _ => RefreshAsync ( ) ) ;
+
+        sut.WithCharacteristics ( DeskCharacteristicKey.GenericAccess ,
+                                  oldCharacteristic ) ;
+
+        var initialSnapshot = sut.Characteristics ;
+        var refresh = sut.Refresh ( ) ;
+        await refreshStarted.Task.WaitAsync ( TimeSpan.FromSeconds ( 5 ) ) ;
+
+        sut.WithCharacteristics ( DeskCharacteristicKey.GenericAccess ,
+                                  newCharacteristic ) ;
+
+        oldCharacteristic.DidNotReceive ( )
+                         .Dispose ( ) ;
+        initialSnapshot [ DeskCharacteristicKey.GenericAccess ]
+            .Should ( )
+            .BeSameAs ( oldCharacteristic ) ;
+        sut.Characteristics [ DeskCharacteristicKey.GenericAccess ]
+            .Should ( )
+            .BeSameAs ( newCharacteristic ) ;
+
+        finishRefresh.SetResult ( true ) ;
+        await refresh ;
+
+        oldCharacteristic.Received ( 1 )
+                         .Dispose ( ) ;
+
+        async Task RefreshAsync ( )
+        {
+            refreshStarted.SetResult ( true ) ;
+            await finishRefresh.Task ;
+        }
+    }
+
+    [ TestMethod ]
     public void Initialize_ForInvoked_CallsCreator ( )
     {
         var creator = Substitute.For < IDeskCharacteristicsCreator > ( ) ;
