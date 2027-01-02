@@ -71,6 +71,26 @@ internal static class InvocationValueFormatter
 
             var countProperty = interfaceType.GetProperty ( "Count" ) ;
 
+            if ( countProperty is null )
+            {
+                foreach ( var collectionInterface in interfaceType.GetInterfaces ( ) )
+                {
+                    if ( ! collectionInterface.IsGenericType )
+                        continue ;
+
+                    var collectionTypeDefinition = collectionInterface.GetGenericTypeDefinition ( ) ;
+
+                    if ( collectionTypeDefinition != typeof ( ICollection < > ) &&
+                         collectionTypeDefinition != typeof ( IReadOnlyCollection < > ) )
+                        continue ;
+
+                    countProperty = collectionInterface.GetProperty ( "Count" ) ;
+
+                    if ( countProperty != null )
+                        break ;
+                }
+            }
+
             if ( countProperty?.PropertyType != typeof ( int ) )
                 continue ;
 

@@ -200,7 +200,8 @@ public class InvocationToTextConverterTests
         var proxy     = CreateProxy ( target ) ;
         var converter = CreateConverter ( ) ;
 
-        var dict = new Dictionary < string , int > { { "a" , 1 } , { "b" , 2 } , { "c" , 3 } } ;
+        var dict = new ReadOnlyDictionaryWithoutNonGenericDictionary (
+            new Dictionary < string , int > { { "a" , 1 } , { "b" , 2 } , { "c" , 3 } } ) ;
 
         var invocation = Intercept ( proxy ,
                                      p => p.WithGenericDictionary ( dict ) ) ;
@@ -344,15 +345,15 @@ public class InvocationToTextConverterTests
         var proxy     = CreateProxy ( target ) ;
         var converter = CreateConverter ( ) ;
 
-        var dict = new Dictionary < string , int > ( ) ;
+        var values = new Dictionary < string , int > ( ) ;
         for ( var i = 0 ; i < 1001 ; i ++ )
-            dict [ i.ToString ( ) ] = i ;
+            values [ i.ToString ( ) ] = i ;
+        var dict = new ReadOnlyDictionaryWithoutNonGenericDictionary ( values ) ;
 
         var invocation = Intercept ( proxy ,
                                      p => p.WithGenericDictionary ( dict ) ) ;
         var text = converter.Convert ( invocation ) ;
 
-        // Dictionary<TKey, TValue> also implements non-generic IDictionary, so it follows that branch
         text.Should ( ).Contain ( "dict=[Dictionary too large to process]" ) ;
     }
 
@@ -364,7 +365,8 @@ public class InvocationToTextConverterTests
         var converter = CreateConverter ( ) ;
 
         var writable = new Dictionary < string , int > { { "a" , 1 } , { "b" , 2 } } ;
-        var ro       = new ReadOnlyDictionary < string , int > ( writable ) ;
+        var readOnly = new ReadOnlyDictionary < string , int > ( writable ) ;
+        var ro = new ReadOnlyDictionaryWithoutNonGenericDictionary ( readOnly ) ;
 
         var invocation = Intercept ( proxy ,
                                      p => p.WithReadOnlyDictionary ( ro ) ) ;
@@ -380,10 +382,11 @@ public class InvocationToTextConverterTests
         var proxy     = CreateProxy ( target ) ;
         var converter = CreateConverter ( ) ;
 
-        var dict = new Dictionary < string , int > ( ) ;
+        var values = new Dictionary < string , int > ( ) ;
         for ( var i = 0 ; i < 1001 ; i ++ )
-            dict [ i.ToString ( ) ] = i ;
-        var ro = new ReadOnlyDictionary < string , int > ( dict ) ;
+            values [ i.ToString ( ) ] = i ;
+        var readOnly = new ReadOnlyDictionary < string , int > ( values ) ;
+        var ro = new ReadOnlyDictionaryWithoutNonGenericDictionary ( readOnly ) ;
 
         var invocation = Intercept ( proxy ,
                                      p => p.WithReadOnlyDictionary ( ro ) ) ;
@@ -461,13 +464,33 @@ public class InvocationToTextConverterTests
         {
         }
 
-        public virtual void WithGenericDictionary ( Dictionary < string , int > dict )
+        public virtual void WithGenericDictionary ( IReadOnlyDictionary < string , int > dict )
         {
         }
 
         public virtual void WithReadOnlyDictionary ( IReadOnlyDictionary < string , int > dict )
         {
         }
+    }
+
+    private sealed class ReadOnlyDictionaryWithoutNonGenericDictionary (
+        IReadOnlyDictionary < string , int > values ) : IReadOnlyDictionary < string , int >
+    {
+        public int this [ string key ] => values [ key ] ;
+
+        public IEnumerable < string > Keys => values.Keys ;
+
+        public IEnumerable < int > Values => values.Values ;
+
+        public int Count => values.Count ;
+
+        public bool ContainsKey ( string key ) => values.ContainsKey ( key ) ;
+
+        public bool TryGetValue ( string key , out int value ) => values.TryGetValue ( key , out value ) ;
+
+        public IEnumerator < KeyValuePair < string , int > > GetEnumerator ( ) => values.GetEnumerator ( ) ;
+
+        IEnumerator IEnumerable.GetEnumerator ( ) => GetEnumerator ( ) ;
     }
 
     private sealed class CaptureInterceptor ( Action < IInvocation > onInvoke ) : IInterceptor
