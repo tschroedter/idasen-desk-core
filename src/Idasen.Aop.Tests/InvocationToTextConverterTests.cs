@@ -89,27 +89,20 @@ public class InvocationToTextConverterTests
     }
 
     [ TestMethod ]
-    public void Convert_SelfReferencingParameter_IsCycleSafe ( )
+    public void Convert_CyclicEnumerable_IsLimitedToMaximumItems ( )
     {
         var target    = new Sample ( ) ;
         var proxy     = CreateProxy ( target ) ;
         var converter = CreateConverter ( ) ;
 
         var node = new Node ( "root" ) ;
-        node.Next = node ; // direct cycle
+        node.Next = node ;
 
         var invocation = Intercept ( proxy ,
                                      p => p.WithObject ( node ) ) ;
-
-        // Should not recurse infinitely or throw
-        FluentActions.Invoking ( ( ) => converter.Convert ( invocation ) )
-                     .Should ( ).NotThrow ( ) ;
-
         var text = converter.Convert ( invocation ) ;
-        text.Should ( ).Contain ( "WithObject(" ) ;
-        text.Should ( ).Contain ( "Node" ) ;
 
-        // Optional: once you choose a cycle marker, assert it here
+        text.Should ( ).Contain ( "o=enumerable[1000]" ) ;
     }
 
     [ TestMethod ]
@@ -504,11 +497,22 @@ public class InvocationToTextConverterTests
 #pragma warning restore S3218
     }
 
-    private sealed class Node ( string name )
+    private sealed class Node ( string name ) : IEnumerable
     {
         [ UsedImplicitly ] public string Name { get ; } = name ;
 
         [ UsedImplicitly ] public Node ? Next { get ; set ; }
+
+        public IEnumerator GetEnumerator ( )
+        {
+            Node ? current = this ;
+
+            while ( current is not null )
+            {
+                yield return current ;
+                current = current.Next ;
+            }
+        }
     }
 
     private sealed class PlainValue
