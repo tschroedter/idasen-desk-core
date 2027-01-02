@@ -93,10 +93,8 @@ public class DeskMoveEngineTests : IDisposable
     {
         var sut = CreateSut ( ) ;
 
-        using var cts = new CancellationTokenSource ( 50 ) ;
-
         await sut.StartMoveAsync ( Direction.None ,
-                                   cts.Token ) ;
+                                   CancellationToken.None ) ;
 
         await _executor.DidNotReceive ( ).Up ( ) ;
         await _executor.DidNotReceive ( ).Down ( ) ;
@@ -106,49 +104,72 @@ public class DeskMoveEngineTests : IDisposable
     public async Task StartMove_Up_IssuesRepeatedUpCommands ( )
     {
         var sut = CreateSut ( ) ;
+        using var cts = new CancellationTokenSource ( ) ;
+        var callCount = 0 ;
+        _executor.Up ( ).Returns ( _ =>
+                                  {
+                                      if ( ++ callCount == 2 )
+                                          cts.Cancel ( ) ;
 
-        sut.DelayInterval = TimeSpan.FromMilliseconds ( 10 ) ;
+                                      return Task.FromResult ( true ) ;
+                                  } ) ;
 
-        using var cts = new CancellationTokenSource ( 50 ) ;
+        sut.DelayInterval = TimeSpan.Zero ;
 
         await sut.StartMoveAsync ( Direction.Up ,
                                    cts.Token ) ;
 
-        await _executor.Received ( ).Up ( ) ; // At least once
+        await _executor.Received ( 2 ).Up ( ) ;
     }
 
     [ TestMethod ]
     public async Task StartMove_Down_IssuesRepeatedDownCommands ( )
     {
         var sut = CreateSut ( ) ;
+        using var cts = new CancellationTokenSource ( ) ;
+        var callCount = 0 ;
+        _executor.Down ( ).Returns ( _ =>
+                                    {
+                                        if ( ++ callCount == 2 )
+                                            cts.Cancel ( ) ;
 
-        sut.DelayInterval = TimeSpan.FromMilliseconds ( 10 ) ;
+                                        return Task.FromResult ( true ) ;
+                                    } ) ;
 
-        using var cts = new CancellationTokenSource ( 50 ) ;
+        sut.DelayInterval = TimeSpan.Zero ;
 
         await sut.StartMoveAsync ( Direction.Down ,
                                    cts.Token ) ;
 
-        await _executor.Received ( ).Down ( ) ; // At least once
+        await _executor.Received ( 2 ).Down ( ) ;
     }
 
     [ TestMethod ]
     public async Task StartMove_SameDirection_DoesNotReissue ( )
     {
         var sut = CreateSut ( ) ;
+        using var cts = new CancellationTokenSource ( ) ;
+        var upStarted = new TaskCompletionSource ( TaskCreationOptions.RunContinuationsAsynchronously ) ;
+        var completeUp = new TaskCompletionSource < bool > ( TaskCreationOptions.RunContinuationsAsynchronously ) ;
+        _executor.Up ( ).Returns ( _ =>
+                                  {
+                                      upStarted.TrySetResult ( ) ;
+                                      return completeUp.Task ;
+                                  } ) ;
 
-        sut.DelayInterval = TimeSpan.FromMilliseconds ( 10 ) ;
-
-        using var cts = new CancellationTokenSource ( 30 ) ;
+        var firstMove = sut.StartMoveAsync ( Direction.Up ,
+                                             cts.Token ) ;
+        await upStarted.Task.WaitAsync ( TimeSpan.FromSeconds ( 2 ) ) ;
 
         await sut.StartMoveAsync ( Direction.Up ,
                                    cts.Token ) ;
+        _executor.ReceivedCalls ( )
+                 .Count ( call => call.GetMethodInfo ( ).Name == nameof ( IDeskCommandExecutor.Up ) )
+                 .Should ( ).Be ( 1 ) ;
 
-        // Try to start again in the same direction
-        await sut.StartMoveAsync ( Direction.Up ,
-                                   cts.Token ) ;
-
-        await _executor.Received ( ).Up ( ) ;
+        completeUp.SetResult ( true ) ;
+        cts.Cancel ( ) ;
+        await firstMove.WaitAsync ( TimeSpan.FromSeconds ( 2 ) ) ;
     }
 
     [ TestMethod ]
@@ -210,18 +231,16 @@ public class DeskMoveEngineTests : IDisposable
     public async Task StartMove_Cancels_ResetsDirection ( )
     {
         var sut = CreateSut ( ) ;
-
-        sut.DelayInterval = TimeSpan.FromMilliseconds ( 10 ) ;
-
-        using var cts = new CancellationTokenSource ( 30 ) ;
+        using var cts = new CancellationTokenSource ( ) ;
+        _executor.Up ( ).Returns ( _ =>
+                                  {
+                                      cts.Cancel ( ) ;
+                                      return Task.FromResult ( true ) ;
+                                  } ) ;
 
         await sut.StartMoveAsync ( Direction.Up ,
                                    cts.Token ) ;
 
-        // After cancellation, direction should be None
-        await sut.StopMoveAsync ( ) ;
-
-        // Assert that the direction is reset to None
         sut.CurrentDirection.Should ( ).Be ( Direction.None ) ;
     }
 
@@ -254,18 +273,16 @@ public class DeskMoveEngineTests : IDisposable
     public async Task StartMoveAsync_CommandFails_LogsDebugMessage ( )
     {
         var sut = CreateSut ( ) ;
-
-        // Simulate a failure in the Up command
-        _executor.Up ( ).Returns ( Task.FromResult ( false ) ) ;
-
-        sut.DelayInterval = TimeSpan.FromMilliseconds ( 10 ) ;
-
-        using var cts = new CancellationTokenSource ( 50 ) ;
+        using var cts = new CancellationTokenSource ( ) ;
+        _executor.Up ( ).Returns ( _ =>
+                                  {
+                                      cts.Cancel ( ) ;
+                                      return Task.FromResult ( false ) ;
+                                  } ) ;
 
         await sut.StartMoveAsync ( Direction.Up ,
                                    cts.Token ) ;
 
-        // Verify that the debug message is logged when the command fails
         var message = $"StartMoveAsync command failed: {Direction.Up} (consecutive failures:" ;
 
         _logger.Contains ( message )
@@ -277,28 +294,19 @@ public class DeskMoveEngineTests : IDisposable
     public async Task StartMoveAsync_ConsecutiveFailures_StopsAfterThreeFailures ( )
     {
         var sut = CreateSut ( ) ;
-
-        // Simulate failures in the Up command
         _executor.Up ( ).Returns ( Task.FromResult ( false ) ) ;
-
-        sut.DelayInterval = TimeSpan.FromMilliseconds ( 10 ) ;
-
-        using var cts = new CancellationTokenSource ( 500 ) ;
+        sut.DelayInterval = TimeSpan.Zero ;
 
         await sut.StartMoveAsync ( Direction.Up ,
-                                   cts.Token ) ;
+                                   CancellationToken.None ) ;
 
-        // Verify that Up was called exactly 3 times before stopping
         await _executor.Received ( 3 ).Up ( ) ;
 
-        // Verify that a warning was logged
         var message = "Stopping move due to 3 consecutive failures" ;
 
         _logger.Contains ( message )
                .Should ( )
                .BeTrue ( ) ;
-
-        // Verify that the direction is reset to None
         sut.CurrentDirection.Should ( ).Be ( Direction.None ) ;
     }
 
@@ -306,27 +314,22 @@ public class DeskMoveEngineTests : IDisposable
     public async Task StartMoveAsync_FailureThenSuccess_ResetsFailureCounter ( )
     {
         var sut = CreateSut ( ) ;
-
+        using var cts = new CancellationTokenSource ( ) ;
         var callCount = 0 ;
-
-        // First call fails, second succeeds, then continue succeeding
         _executor.Up ( ).Returns ( _ =>
-                                   {
-                                       callCount ++ ;
-                                       return Task.FromResult ( callCount > 1 ) ; // False on first call, true afterward
-                                   } ) ;
+                                  {
+                                      if ( ++ callCount == 4 )
+                                          cts.Cancel ( ) ;
 
-        sut.DelayInterval = TimeSpan.FromMilliseconds ( 10 ) ;
-
-        using var cts = new CancellationTokenSource ( 100 ) ;
+                                      return Task.FromResult ( callCount > 1 ) ;
+                                  } ) ;
+        sut.DelayInterval = TimeSpan.Zero ;
 
         await sut.StartMoveAsync ( Direction.Up ,
                                    cts.Token ) ;
 
-        // Verify that Up was called multiple times (more than 3, proving counter was reset)
-        await _executor.Received ( ).Up ( ) ;
+        await _executor.Received ( 4 ).Up ( ) ;
 
-        // Verify that no warning about consecutive failures was logged
         var message = "Stopping move due to " ;
 
         _logger.Contains ( message )
@@ -338,27 +341,22 @@ public class DeskMoveEngineTests : IDisposable
     public async Task StartMoveAsync_AlternatingFailuresAndSuccesses_DoesNotStop ( )
     {
         var sut = CreateSut ( ) ;
-
+        using var cts = new CancellationTokenSource ( ) ;
         var callCount = 0 ;
-
-        // Alternate between success and failure
         _executor.Up ( ).Returns ( _ =>
-                                   {
-                                       callCount ++ ;
-                                       return Task.FromResult ( callCount % 2 == 0 ) ; // Success on even calls
-                                   } ) ;
+                                  {
+                                      if ( ++ callCount == 4 )
+                                          cts.Cancel ( ) ;
 
-        sut.DelayInterval = TimeSpan.FromMilliseconds ( 10 ) ;
-
-        using var cts = new CancellationTokenSource ( 100 ) ;
+                                      return Task.FromResult ( callCount % 2 == 0 ) ;
+                                  } ) ;
+        sut.DelayInterval = TimeSpan.Zero ;
 
         await sut.StartMoveAsync ( Direction.Up ,
                                    cts.Token ) ;
 
-        // Verify that Up was called multiple times (more than 3, proving it didn't stop)
-        await _executor.Received ( ).Up ( ) ;
+        await _executor.Received ( 4 ).Up ( ) ;
 
-        // Verify that no warning about consecutive failures was logged
         var message = "Stopping move due to 3 consecutive failures" ;
 
         _logger.Contains ( message )
@@ -370,22 +368,15 @@ public class DeskMoveEngineTests : IDisposable
     public async Task StartMoveAsync_ExceptionThrown_CountsAsFailure ( )
     {
         var sut = CreateSut ( ) ;
-
-        // Simulate exceptions in the Up command
         _executor.Up ( )
                  .Returns ( Task.FromException < bool > ( new InvalidOperationException ( "Test exception" ) ) ) ;
-
-        sut.DelayInterval = TimeSpan.FromMilliseconds ( 10 ) ;
-
-        using var cts = new CancellationTokenSource ( 500 ) ;
+        sut.DelayInterval = TimeSpan.Zero ;
 
         await sut.StartMoveAsync ( Direction.Up ,
-                                   cts.Token ) ;
+                                   CancellationToken.None ) ;
 
-        // Verify that Up was called exactly 3 times before stopping
         await _executor.Received ( 3 ).Up ( ) ;
 
-        // Verify that errors were logged
         var message = $"StartMoveAsync command threw exception: {Direction.Up} (consecutive failures:" ;
 
         _logger.Contains ( message )
@@ -407,27 +398,22 @@ public class DeskMoveEngineTests : IDisposable
     public async Task StartMoveAsync_TwoFailuresThenSuccess_ContinuesWorking ( )
     {
         var sut = CreateSut ( ) ;
-
+        using var cts = new CancellationTokenSource ( ) ;
         var callCount = 0 ;
-
-        // First two calls fail, then succeed
         _executor.Up ( ).Returns ( _ =>
-                                   {
-                                       callCount ++ ;
-                                       return Task.FromResult ( callCount > 2 ) ; // False for first two, true afterward
-                                   } ) ;
+                                  {
+                                      if ( ++ callCount == 4 )
+                                          cts.Cancel ( ) ;
 
-        sut.DelayInterval = TimeSpan.FromMilliseconds ( 10 ) ;
-
-        using var cts = new CancellationTokenSource ( 100 ) ;
+                                      return Task.FromResult ( callCount > 2 ) ;
+                                  } ) ;
+        sut.DelayInterval = TimeSpan.Zero ;
 
         await sut.StartMoveAsync ( Direction.Up ,
                                    cts.Token ) ;
 
-        // Verify that Up was called more than 3 times (proving it continued after reset)
-        await _executor.Received ( ).Up ( ) ;
+        await _executor.Received ( 4 ).Up ( ) ;
 
-        // The failure counter should have been reset after success
         var message = "Stopping move due to" ;
 
         _logger.Contains ( message )
@@ -443,14 +429,11 @@ public class DeskMoveEngineTests : IDisposable
         // Simulate failures in the Down command
         _executor.Down ( ).Returns ( Task.FromResult ( false ) ) ;
 
-        sut.DelayInterval = TimeSpan.FromMilliseconds ( 10 ) ;
-
-        using var cts = new CancellationTokenSource ( 500 ) ;
+        sut.DelayInterval = TimeSpan.Zero ;
 
         await sut.StartMoveAsync ( Direction.Down ,
-                                   cts.Token ) ;
+                                   CancellationToken.None ) ;
 
-        // Verify that Down was called exactly 3 times before stopping
         await _executor.Received ( 3 ).Down ( ) ;
 
         // Verify that a warning was logged
