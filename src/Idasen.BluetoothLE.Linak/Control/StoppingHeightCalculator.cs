@@ -17,20 +17,39 @@ public class StoppingHeightCalculator
     private readonly ILogger _logger ;
 
     /// <summary>
-    ///     Initializes a new instance of the <see cref="StoppingHeightCalculator" /> class.
+    ///     Initializes a new instance of the <see cref="StoppingHeightCalculator" /> class with default settings.
     /// </summary>
     public StoppingHeightCalculator ( ILogger                           logger ,
                                       IHasReachedTargetHeightCalculator calculator )
+        : this ( logger ,
+                 calculator ,
+                 new StoppingHeightCalculatorSettings ( ) )
+    {
+    }
+
+    /// <summary>
+    ///     Initializes a new instance of the <see cref="StoppingHeightCalculator" /> class.
+    /// </summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="calculator">The reached-target-height calculator.</param>
+    /// <param name="settings">The stopping-height calculation settings.</param>
+    public StoppingHeightCalculator ( ILogger                           logger ,
+                                      IHasReachedTargetHeightCalculator calculator ,
+                                      StoppingHeightCalculatorSettings  settings )
     {
         ArgumentNullException.ThrowIfNull ( logger ) ;
         ArgumentNullException.ThrowIfNull ( calculator ) ;
+        ArgumentNullException.ThrowIfNull ( settings ) ;
 
         _logger     = logger ;
         _calculator = calculator ;
+
+        MaxSpeedToStopMovement = settings.MaxSpeedToStopMovement ;
+        FudgeFactor            = settings.FudgeFactor ;
     }
 
     /// <inheritdoc />
-    public uint MaxSpeedToStopMovement { get ; set ; } = StoppingHeightCalculatorSettings.MaxSpeedToStopMovement ;
+    public uint MaxSpeedToStopMovement { get ; set ; }
 
     /// <inheritdoc />
     public int MaxSpeed { get ; set ; } = DefaultMaxSpeed ;
@@ -39,7 +58,7 @@ public class StoppingHeightCalculator
     public int Speed { get ; set ; }
 
     /// <inheritdoc />
-    public float FudgeFactor { get ; set ; } = StoppingHeightCalculatorSettings.FudgeFactor ;
+    public float FudgeFactor { get ; set ; }
 
     /// <inheritdoc />
     public uint TargetHeight { get ; set ; }

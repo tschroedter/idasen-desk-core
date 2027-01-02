@@ -51,6 +51,39 @@ public class StoppingHeightCalculatorTests : IDisposable
               .WithParameter ( "calculator" ) ;
     }
 
+    [ TestMethod ]
+    public void Constructor_ForSettings_UsesSettingsPerInstance ( )
+    {
+        var settings = new StoppingHeightCalculatorSettings ( 25 ,
+                                                              1.5f ) ;
+        var sut = new StoppingHeightCalculator ( _logger ,
+                                                 _calculator ,
+                                                 settings ) ;
+
+        sut.MaxSpeedToStopMovement.Should ( )
+           .Be ( 25 ) ;
+        sut.FudgeFactor.Should ( )
+           .Be ( 1.5f ) ;
+
+        var defaultSettingsSut = CreateSut ( ) ;
+        defaultSettingsSut.MaxSpeedToStopMovement.Should ( )
+                           .Be ( 40 ) ;
+        defaultSettingsSut.FudgeFactor.Should ( )
+                           .Be ( 2.0f ) ;
+    }
+
+    [ TestMethod ]
+    public void Constructor_ForSettingsNull_Throws ( )
+    {
+        Action action = ( ) => _ = new StoppingHeightCalculator ( _logger ,
+                                                                  _calculator ,
+                                                                  null! ) ;
+
+        action.Should ( )
+              .Throw < ArgumentNullException > ( )
+              .WithParameter ( "settings" ) ;
+    }
+
     [ DataRow ( 2000u ,
                 1000u ,
                 0 ,

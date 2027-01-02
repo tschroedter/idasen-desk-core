@@ -85,6 +85,8 @@ public class BluetoothLELinakModule
                .As < IDeskMovementMonitorFactory > ( )
                .EnableInterfaceInterceptors ( ) ;
 
+        builder.RegisterInstance ( new StoppingHeightCalculatorSettings ( ) ) ;
+
         builder.RegisterType < StoppingHeightCalculator > ( )
                .As < IStoppingHeightCalculator > ( )
                .EnableInterfaceInterceptors ( ) ;

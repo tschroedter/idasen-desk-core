@@ -1,14 +1,29 @@
 namespace Idasen.BluetoothLE.Linak.Control ;
 
-public static class StoppingHeightCalculatorSettings
+/// <summary>
+///     Immutable settings used to calculate desk stopping height.
+/// </summary>
+public sealed record StoppingHeightCalculatorSettings
 {
     /// <summary>
-    ///     The estimated units required to stop from max. movement speed.
+    ///     Initializes a new instance of the <see cref="StoppingHeightCalculatorSettings" /> class.
     /// </summary>
-    public static uint MaxSpeedToStopMovement { get ; set ; } = 40 ;
+    /// <param name="maxSpeedToStopMovement">The estimated units required to stop from maximum movement speed.</param>
+    /// <param name="fudgeFactor">A multiplier used to adjust stopping-height calculations.</param>
+    public StoppingHeightCalculatorSettings ( uint  maxSpeedToStopMovement = 40 ,
+                                              float fudgeFactor            = 2.0f )
+    {
+        MaxSpeedToStopMovement = maxSpeedToStopMovement ;
+        FudgeFactor            = fudgeFactor ;
+    }
 
     /// <summary>
-    ///     A multiplier used to adjust calculations for stopping height.
+    ///     Gets the estimated units required to stop from maximum movement speed.
     /// </summary>
-    public static float FudgeFactor { get ; set ; } = 2.0f ;
+    public uint MaxSpeedToStopMovement { get ; }
+
+    /// <summary>
+    ///     Gets a multiplier used to adjust stopping-height calculations.
+    /// </summary>
+    public float FudgeFactor { get ; }
 }
