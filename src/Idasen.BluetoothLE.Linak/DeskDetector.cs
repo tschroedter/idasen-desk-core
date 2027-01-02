@@ -81,6 +81,7 @@ public class DeskDetector
             throw new ArgumentOutOfRangeException ( nameof ( deviceTimeout ) ,
                                                     "Device timeout must be between 1 and 3600 seconds." ) ;
 
+        _disposables.Clear ( ) ;
         _monitor.TimeOut = TimeSpan.FromSeconds ( deviceTimeout ) ;
 
         _disposables.Add ( _monitor.DeviceUpdated

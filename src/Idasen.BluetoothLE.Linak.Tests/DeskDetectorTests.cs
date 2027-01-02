@@ -1,3 +1,5 @@
+using System.Reactive.Disposables ;
+using System.Reactive.Linq ;
 using System.Reactive.Subjects ;
 using FluentAssertions ;
 using Idasen.BluetoothLE.Common.Tests ;
@@ -104,6 +106,45 @@ public class DeskDetectorTests : IDisposable
         _monitor.TimeOut
                 .Should ( )
                 .Be ( TimeSpan.FromSeconds ( DeviceTimeout ) ) ;
+    }
+
+    [ TestMethod ]
+    public void Initialize_ForRepeatedCalls_ReplacesMonitorSubscriptions ( )
+    {
+        var deviceUpdatedSubscriptions = 0 ;
+        var deviceDiscoveredSubscriptions = 0 ;
+        var deviceNameUpdatedSubscriptions = 0 ;
+
+        _monitor.DeviceUpdated.Returns ( Observable.Create < IDevice > ( _ =>
+                                                                        {
+                                                                            Interlocked.Increment ( ref deviceUpdatedSubscriptions ) ;
+                                                                            return Disposable.Create ( ( ) => Interlocked.Decrement ( ref deviceUpdatedSubscriptions ) ) ;
+                                                                        } ) ) ;
+        _monitor.DeviceDiscovered.Returns ( Observable.Create < IDevice > ( _ =>
+                                                                           {
+                                                                               Interlocked.Increment ( ref deviceDiscoveredSubscriptions ) ;
+                                                                               return Disposable.Create ( ( ) => Interlocked.Decrement ( ref deviceDiscoveredSubscriptions ) ) ;
+                                                                           } ) ) ;
+        _monitor.DeviceNameUpdated.Returns ( Observable.Create < IDevice > ( _ =>
+                                                                            {
+                                                                                Interlocked.Increment ( ref deviceNameUpdatedSubscriptions ) ;
+                                                                                return Disposable.Create ( ( ) => Interlocked.Decrement ( ref deviceNameUpdatedSubscriptions ) ) ;
+                                                                            } ) ) ;
+
+        using var sut = CreateSut ( ) ;
+        sut.Initialize ( DeviceName ,
+                         DeviceAddress ,
+                         DeviceTimeout ) ;
+        sut.Initialize ( DeviceName ,
+                         DeviceAddress ,
+                         DeviceTimeout ) ;
+
+        deviceUpdatedSubscriptions.Should ( )
+                                  .Be ( 1 ) ;
+        deviceDiscoveredSubscriptions.Should ( )
+                                     .Be ( 1 ) ;
+        deviceNameUpdatedSubscriptions.Should ( )
+                                      .Be ( 2 ) ;
     }
 
     [ TestMethod ]
