@@ -55,8 +55,6 @@ internal static class Program
                 logger.Error ( "Failed to detect desk" ) ;
 
             ReadLine ( ) ;
-
-            desk?.Dispose ( ) ;
         }
         catch ( Exception ex )
         {
