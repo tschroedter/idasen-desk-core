@@ -54,7 +54,11 @@ internal static class Program
             else
                 logger.Error ( "Failed to detect desk" ) ;
 
-            ReadLine ( ) ;
+            if ( isSuccess && ! IsInputRedirected )
+            {
+                WriteLine ( "Press Enter to exit." ) ;
+                ReadLine ( ) ;
+            }
         }
         catch ( Exception ex )
         {
