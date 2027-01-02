@@ -123,7 +123,8 @@ public class InvocationToTextConverterTests
                                      p => p.WithSensitiveString ( "user-password-123" ) ) ;
         var text = converter.Convert ( invocation ) ;
 
-        text.Should ( ).Contain ( "password=[REDACTED]" ) ;
+        text.Should ( ).Contain ( "[REDACTED]" ) ;
+        text.Should ( ).NotContain ( "user-password-123" ) ;
     }
 
     [ TestMethod ]
