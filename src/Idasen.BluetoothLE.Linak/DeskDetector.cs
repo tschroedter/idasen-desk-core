@@ -29,6 +29,7 @@ public class DeskDetector
     private readonly Lock _sync = new( ) ;
 
     private IDesk ? _desk ;
+    private IDisposable ? _deskRefreshedChangedSubscription ;
 
     public DeskDetector ( ILogger                  logger ,
                           IScheduler               scheduler ,
@@ -118,8 +119,7 @@ public class DeskDetector
     /// <inheritdoc />
     public void StartListening ( )
     {
-        _desk?.Dispose ( ) ;
-        _desk = null ;
+        ClearDesk ( ) ;
 
         _monitor.StartListening ( ) ;
     }
@@ -135,6 +135,7 @@ public class DeskDetector
         if ( disposing )
             try
             {
+                ClearDesk ( ) ;
                 _disposables.Dispose ( ) ;
                 _monitor.Dispose ( ) ;
             }
@@ -167,14 +168,13 @@ public class DeskDetector
             lock ( _sync )
             {
                 _desk = desk ;
+                _deskRefreshedChangedSubscription = desk.RefreshedChanged
+                                                        .Subscribe ( OnRefreshedChanged ,
+                                                                     ex => _logger.Error ( ex ,
+                                                                                           "Error handling RefreshedChanged" ) ) ;
             }
 
-            _desk.RefreshedChanged
-                 .Subscribe ( OnRefreshedChanged ,
-                              ex => _logger.Error ( ex ,
-                                                    "Error handling RefreshedChanged" ) ) ;
-
-            _desk.Connect ( ) ;
+            desk.Connect ( ) ;
         }
         catch ( Exception e )
         {
@@ -188,6 +188,23 @@ public class DeskDetector
                 IsConnecting = false ;
             }
         }
+    }
+
+    private void ClearDesk ( )
+    {
+        IDesk? desk ;
+        IDisposable? refreshedChangedSubscription ;
+
+        lock ( _sync )
+        {
+            desk = _desk ;
+            _desk = null ;
+            refreshedChangedSubscription = _deskRefreshedChangedSubscription ;
+            _deskRefreshedChangedSubscription = null ;
+        }
+
+        refreshedChangedSubscription?.Dispose ( ) ;
+        desk?.Dispose ( ) ;
     }
 
     private void OnDeviceUpdated ( IDevice device )

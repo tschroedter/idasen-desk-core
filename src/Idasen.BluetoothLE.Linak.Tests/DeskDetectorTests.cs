@@ -130,6 +130,31 @@ public class DeskDetectorTests : IDisposable
     }
 
     [ TestMethod ]
+    public void StartListening_ForConnectedDesk_DisposesRefreshSubscription ( )
+    {
+        using var refreshedChanged = new Subject < bool > ( ) ;
+        _desk.RefreshedChanged.Returns ( refreshedChanged ) ;
+        using var sut = CreateSut ( ) ;
+
+        sut.Initialize ( DeviceName ,
+                         DeviceAddress ,
+                         DeviceTimeout ) ;
+        sut.StartListening ( ) ;
+        _discovered.OnNext ( _device ) ;
+        _scheduler.Start ( ) ;
+
+        refreshedChanged.HasObservers.Should ( )
+                        .BeTrue ( ) ;
+
+        sut.StartListening ( ) ;
+
+        refreshedChanged.HasObservers.Should ( )
+                        .BeFalse ( ) ;
+        _desk.Received ( )
+             .Dispose ( ) ;
+    }
+
+    [ TestMethod ]
     public void Dispose_Invoked_DisposesMonitor ( )
     {
         var sut = CreateSut ( ) ;
