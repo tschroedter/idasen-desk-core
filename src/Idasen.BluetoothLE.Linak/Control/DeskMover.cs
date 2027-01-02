@@ -111,7 +111,9 @@ public class DeskMover
                 _disposableProvider?.Dispose ( ) ;
                 _disposableProvider = _initialProvider.Finished
                                                       .ObserveOn ( _scheduler )
-                                                      .SubscribeAsync ( OnFinished ) ;
+                                                      .SubscribeAsync ( OnFinished ,
+                                                                        ex => _logger.Error ( ex ,
+                                                                                              "Error handling initial movement completion" ) ) ;
             }
 
             // Global raw subscription to reflect latest Height/Speed for observers/tests

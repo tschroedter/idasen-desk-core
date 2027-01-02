@@ -1,5 +1,5 @@
+using System.Diagnostics ;
 using System.Diagnostics.CodeAnalysis ;
-using System.Reactive ;
 using System.Reactive.Linq ;
 using JetBrains.Annotations ;
 
@@ -23,16 +23,7 @@ public static class RxExtensions
         ArgumentNullException.ThrowIfNull ( source ) ;
         ArgumentNullException.ThrowIfNull ( asyncAction ) ;
 
-        var query = source.SelectMany ( _ => Observable.FromAsync ( async ( ) =>
-                                                                    {
-                                                                        await asyncAction ( ).ConfigureAwait ( false ) ;
-                                                                        return Unit.Default ;
-                                                                    } ) ) ;
-
-        return handler == null
-                   ? query.Subscribe ( _ => { } ,
-                                       _ => { } )
-                   : query.Subscribe ( _ => { } ,
+        return source.SubscribeAsync ( _ => asyncAction ( ) ,
                                        handler ) ;
     }
 
@@ -51,17 +42,12 @@ public static class RxExtensions
         ArgumentNullException.ThrowIfNull ( source ) ;
         ArgumentNullException.ThrowIfNull ( asyncAction ) ;
 
-        var query = source.SelectMany ( t => Observable.FromAsync ( async ( ) =>
-                                                                    {
-                                                                        await asyncAction ( t )
-                                                                           .ConfigureAwait ( false ) ;
-                                                                        return Unit.Default ;
-                                                                    } ) ) ;
+        var query = source.Select ( item => Observable.FromAsync ( ( ) => asyncAction ( item ) ) )
+                          .Concat ( ) ;
+        var onError = handler ?? ( exception => Trace.TraceError ( "Asynchronous observable action failed: {0}" ,
+                                                                   exception ) ) ;
 
-        return handler == null
-                   ? query.Subscribe ( _ => { } ,
-                                       _ => { } )
-                   : query.Subscribe ( _ => { } ,
-                                       handler ) ;
+        return query.Subscribe ( _ => { } ,
+                                 onError ) ;
     }
 }

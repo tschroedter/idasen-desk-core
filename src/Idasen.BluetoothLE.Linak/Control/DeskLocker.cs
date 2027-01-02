@@ -56,7 +56,9 @@ public class DeskLocker
 
         _disposalHeightAndSpeed = _heightAndSpeed.HeightAndSpeedChanged
                                                  .ObserveOn ( _scheduler )
-                                                 .SubscribeAsync ( OnHeightAndSpeedChanged ) ;
+                                                 .SubscribeAsync ( OnHeightAndSpeedChanged ,
+                                                                   ex => _logger.Error ( ex ,
+                                                                                         "Error handling HeightAndSpeedChanged" ) ) ;
 
         return this ;
     }
