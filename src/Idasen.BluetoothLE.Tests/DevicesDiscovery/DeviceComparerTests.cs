@@ -187,7 +187,7 @@ public class DeviceComparerTests
     }
 
     [ TestMethod ]
-    public void Equals_For2DeviceDifferentBroadcastTime_ReturnsTrue ( )
+    public void Equals_For2DeviceDifferentBroadcastTime_ReturnsFalse ( )
     {
         var sut = new DeviceComparer ( ) ;
         var deviceA = new Device ( new DateTimeOffsetWrapper ( ) , 1ul , "name" , 0 ) ;
@@ -204,7 +204,7 @@ public class DeviceComparerTests
     }
 
     [ TestMethod ]
-    public void Equals_For2DeviceRawSignalStrengthInDBm_ReturnsTrue ( )
+    public void Equals_For2DeviceRawSignalStrengthInDBm_ReturnsFalse ( )
     {
         var sut = new DeviceComparer ( ) ;
         var deviceA = new Device ( new DateTimeOffsetWrapper ( ) , 1ul , "n" , -1 ) ;
